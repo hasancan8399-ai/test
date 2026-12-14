@@ -1,17 +1,17 @@
-import { store, todayISO, saveState } from './state.js';
+import { store, todayISO, saveState } from './state.js?v=16';
 
-/** Nöro-ekonomi hızlı tik koruma çarpanı. */
+/** Nöro-ekonomi hızlı tik koruma çarpanı (arka planda çalışır). */
 export function getNeuroMultiplier() {
   const s = store.state;
   const cutoff = Date.now() - 10 * 60000;
   s.recentTaskCompletions = (s.recentTaskCompletions || []).filter(ts => ts > cutoff);
   const c = s.recentTaskCompletions.length;
-  if (c >= 6) return { mult: 0.4, label: '0.4x Hızlı Tik Koruması', color: 'var(--danger)' };
-  if (c >= 4) return { mult: 0.7, label: '0.7x Dengeleme', color: 'var(--pomodoro)' };
-  return { mult: 1.0, label: '1.0x Dengeli', color: 'var(--success)' };
+  if (c >= 6) return { mult: 0.4 };
+  if (c >= 4) return { mult: 0.7 };
+  return { mult: 1.0 };
 }
 
-/** Günlük ilerleme metrikleri. */
+/** Ağırlıklı günlük ilerleme metrikleri (%60 Görev · %25 Odak · %15 Su). */
 export function computeMetrics() {
   const s = store.state;
   const totalTasks = s.schedule.length;
@@ -19,11 +19,13 @@ export function computeMetrics() {
   const taskPct = totalTasks === 0 ? 0 : Math.round((doneTasks / totalTasks) * 100);
   const waterPct = Math.min(100, Math.round((s.water / Math.max(1, s.waterGoal)) * 100));
   const pomoPct = Math.min(100, Math.round((s.pomoCount / Math.max(1, s.pomoGoal)) * 100));
-  const globalPct = Math.round((taskPct + waterPct + pomoPct) / 3);
+  const globalPct = totalTasks > 0
+    ? Math.round(taskPct * 0.60 + pomoPct * 0.25 + waterPct * 0.15)
+    : Math.round(pomoPct * 0.60 + waterPct * 0.40);
   return { totalTasks, doneTasks, taskPct, waterPct, pomoPct, globalPct };
 }
 
-/** Kişisel Hayat Borsası günlük OHLC endeks güncellemesi (yapay şişme olmadan). */
+/** Kişisel Hayat Borsası günlük OHLC endeks güncellemesi. */
 export function updateStockIndex(globalPct) {
   const s = store.state;
   const iso = todayISO();
@@ -51,24 +53,30 @@ export function updateStockIndex(globalPct) {
 export function getMarketPriceFactor() {
   const hist = store.state.stockHistory;
   const cur = hist[hist.length - 1];
-  if (!cur) return { factor: 1.0, pctChange: 0, isBull: true, label: 'Dengeli Piyasa' };
+  if (!cur) {
+    return { factor: 1.0, pctChange: 0, isBull: true, state: 'neutral', color: 'var(--text-muted)', label: 'Dengeli Piyasa' };
+  }
   const pctChange = cur.open ? ((cur.close - cur.open) / cur.open) * 100 : 0;
-  if (pctChange >= 2) return { factor: 0.85, pctChange, isBull: true, label: 'Boğa (-%15 İndirim)' };
-  if (pctChange <= -2) return { factor: 1.2, pctChange, isBull: false, label: 'Ayı (+%20 Pahalı)' };
-  return { factor: 1.0, pctChange, isBull: pctChange >= 0, label: 'Dengeli Piyasa' };
+  if (pctChange >= 2) {
+    return { factor: 0.85, pctChange, isBull: true, state: 'bull', color: 'var(--success-ink)', label: 'Boğa (-%15 İndirim)' };
+  }
+  if (pctChange <= -2) {
+    return { factor: 1.2, pctChange, isBull: false, state: 'bear', color: 'var(--danger-ink)', label: 'Ayı (+%20 Pahalı)' };
+  }
+  return { factor: 1.0, pctChange, isBull: pctChange >= 0, state: 'neutral', color: 'var(--text-muted)', label: 'Dengeli Piyasa' };
 }
 
 export function adjustedPrice(basePrice) {
   return Math.max(5, Math.round(basePrice * getMarketPriceFactor().factor));
 }
 
-/** Çakışmasız yatay orman konumu seçer (%11 - %89 arası). */
+/** Çakışmasız yatay orman konumu seçer (%16 - %84 arası). */
 export function pickFreeForestSlotX() {
   const active = (store.state.forestEntities || []).filter(e => !e.harvested);
-  const candidateSlots = [14, 24, 34, 45, 56, 66, 76, 86, 19, 29, 40, 51, 61, 71, 81];
-  const free = candidateSlots.filter(slot => active.every(e => Math.abs((e.x || 50) - slot) >= 8));
+  const candidateSlots = [18, 28, 38, 48, 58, 68, 78, 23, 33, 43, 53, 63, 73, 83];
+  const free = candidateSlots.filter(slot => active.every(e => Math.abs((e.x || 50) - slot) >= 7));
   if (free.length) return free[Math.floor(Math.random() * free.length)];
-  return 12 + Math.floor(Math.random() * 76);
+  return 18 + Math.floor(Math.random() * 64);
 }
 
 /**

@@ -1,7 +1,7 @@
-import { store, DEFAULT_MODEL, FALLBACK_MODELS, esc, todayISO, uid, saveState } from './state.js';
-import { SoundEngine } from './audio.js';
-import { showToast, openSettingsModal, applyTheme } from './ui.js';
-import { sortSchedule, shiftRoutine, toggleTaskById, startPomodoro } from './flow.js';
+import { store, DEFAULT_MODEL, FALLBACK_MODELS, esc, todayISO, uid, saveState } from './state.js?v=16';
+import { SoundEngine } from './audio.js?v=16';
+import { showToast, openSettingsModal, applyTheme } from './ui.js?v=16';
+import { sortSchedule, shiftRoutine, toggleTaskById, startPomodoro } from './flow.js?v=16';
 
 let renderCallback = null;
 export function setJarvisRenderCallback(fn) {
@@ -52,11 +52,11 @@ const CALIBRATION_QUESTIONS = [
 ];
 
 function sanitizeVisibleReply(text) {
-  let clean = String(text ?? '')
+  const clean = String(text ?? '')
     .replace(/```(?:json)?[\s\S]*?```/gi, '')
     .replace(/\{\s*"reply"\s*:[\s\S]*?\}/g, '')
     .replace(/\[\s*\{\s*"action"[\s\S]*?\]/g, '')
-    .replace(/\b(ADD_TASKS|UPDATE_TASK|DELETE_TASK|CLEAR_ALL_TASKS|TOGGLE_TASK_COMPLETE|SHIFT_TASKS|ADD_WATER|SET_WATER_GOAL|ADD_POMO|START_POMO|ADD_GLOBAL_NOTE|SET_INPUTS|UPDATE_PROFILE|ADD_CATEGORY|add_task|delete_task|update_task)\b/g, '')
+    .replace(/\b(ADD_TASKS|UPDATE_TASK|DELETE_TASK|CLEAR_ALL_TASKS|REPLACE_OPEN_TASKS|TOGGLE_TASK_COMPLETE|SHIFT_TASKS|ADD_WATER|SET_WATER_GOAL|ADD_POMO|START_POMO|ADD_GLOBAL_NOTE|SET_INPUTS|UPDATE_PROFILE|ADD_CATEGORY|add_task|delete_task|update_task)\b/g, '')
     .trim();
   return clean || 'İşlemin hazır, aşağıdaki onay kartından kontrol edebilirsin.';
 }
@@ -95,9 +95,7 @@ export function describeActionTurkish(a) {
   switch (a.action) {
     case 'ADD_TASKS': {
       const count = (a.tasks || []).length;
-      if (count >= 8) {
-        return `📅 <b>${count} görevlik tam gün planı eklensin mi?</b>`;
-      }
+      if (count >= 6) return `📅 <b>${count} görevlik gün planı eklensin mi?</b>`;
       if (count === 1) {
         const t = a.tasks[0];
         return `📌 <b>Yeni görev eklensin mi?</b> (${esc(t.time || '12:00')} · ${esc(t.desc || 'Görev')})`;
@@ -112,6 +110,8 @@ export function describeActionTurkish(a) {
       return `🗑️ <b>${esc(a.time || a.desc || 'Seçili')}</b> görevi silinsin mi?`;
     case 'CLEAR_ALL_TASKS':
       return `🧹 Bugünün tüm görev listesi temizlensin mi?`;
+    case 'REPLACE_OPEN_TASKS':
+      return `🔄 Tamamlanmamış açık görevler yeni planla değiştirilsin mi? <span style="opacity:0.75">(Tamamladıkların korunur)</span>`;
     case 'TOGGLE_TASK_COMPLETE':
       return `✅ <b>${esc(a.time || a.desc || 'Seçili')}</b> görevi tamamlandı işaretlensin mi?`;
     case 'SHIFT_TASKS':
@@ -121,13 +121,13 @@ export function describeActionTurkish(a) {
     case 'SET_WATER_GOAL':
       return `🎯 Günlük su hedefin <b>${esc(a.amount)} bardak</b> yapılsın mı?`;
     case 'ADD_POMO':
-      return `🍎 Odak sayacına <b>${esc(a.amount || 1)} elma</b> eklensin mi?`;
+      return `🍎 Odak sayacına <b>${esc(a.amount || 1)} oturum</b> eklensin mi?`;
     case 'START_POMO':
-      return `🍅 Pomodoro odak sayacı şimdi başlatılsın mı?`;
+      return `🍅 Odak sayacı şimdi başlatılsın mı?`;
     case 'ADD_GLOBAL_NOTE':
-      return `📝 <b>"${esc(a.desc)}"</b> gelecek notlara eklensin mi?`;
+      return `📝 <b>"${esc(a.desc)}"</b> gelecek randevulara eklensin mi?`;
     case 'SET_INPUTS':
-      return `📊 Fiziksel verilerin (kilo/kalori) güncellensin mi?`;
+      return `📊 Sağlık verilerin (kilo/kalori) güncellensin mi?`;
     case 'UPDATE_PROFILE':
       return `👤 Profil bilgilerin güncellensin mi? (${esc(a.value || '')})`;
     case 'ADD_CATEGORY':
@@ -173,6 +173,10 @@ export function executeAIActions(actions) {
         s.schedule = [];
         break;
       }
+      case 'REPLACE_OPEN_TASKS': {
+        s.schedule = s.schedule.filter(t => t.completed || t.locked);
+        break;
+      }
       case 'ADD_TASKS':
         (a.tasks || []).forEach(t => {
           s.schedule.push({
@@ -181,6 +185,7 @@ export function executeAIActions(actions) {
             desc: t.desc || 'Görev',
             type: s.customTypes.some(c => c.id === t.type) ? t.type : 'diger',
             locked: false,
+            isRoutine: !!t.isRoutine,
             completed: false,
             dpAwarded: 0,
             daysCarried: 0,
@@ -215,7 +220,7 @@ export function executeAIActions(actions) {
             s.stats.totalDpEarned = Math.max(0, s.stats.totalDpEarned - t.dpAwarded);
           }
           s.schedule = s.schedule.filter(x => x.id !== t.id);
-          s.userDefaultSchedule = JSON.parse(JSON.stringify(s.schedule.filter(x => !x.isBoss)));
+          sortSchedule();
         }
         break;
       }
@@ -270,10 +275,10 @@ export function executeAIActions(actions) {
 
   saveState();
   triggerRender({ allowDropAnimation: anyCompleted });
-  showToast('✅ Jarvis işlemleri uygulandı.');
+  showToast('Jarvis işlemleri uygulandı.');
 }
 
-/** Uyanmadan uykuya gerçekçi yerel tam gün planı üretir (14 görev). */
+/** Şu andan uyku saatine kadar gerçekçi, anında gecikmeyen yerel gün planı üretir. */
 export function generateLocalFullDayPlan() {
   const p = store.state.userProfile;
   const parseM = (str, fallback) => {
@@ -282,38 +287,44 @@ export function generateLocalFullDayPlan() {
   };
   const fmt = mins => `${String(Math.floor(((mins % 1440) + 1440) % 1440 / 60)).padStart(2, '0')}:${String(((mins % 60) + 60) % 60).padStart(2, '0')}`;
 
+  const now = new Date();
+  const nowM = now.getHours() * 60 + Math.ceil(now.getMinutes() / 10) * 10;
   const wakeM = parseM(p.wake, '07:30');
   let sleepM = parseM(p.sleep, '23:30');
   if (sleepM <= wakeM) sleepM += 1440;
-  const span = Math.max(480, sleepM - wakeM);
+
+  const startM = Math.max(wakeM, Math.min(sleepM - 90, nowM));
+  const remaining = Math.max(90, sleepM - startM);
   const workLabel = p.work ? `${p.work} — ` : '';
   const dietLabel = p.diet ? ` (${p.diet})` : '';
 
-  const slots = [
-    [0.00, 'Uyanış, 1 büyük bardak su & gün ışığı', 'saglik'],
-    [0.04, 'Sabah zihin açma & günün ilk 5 dk hazırlığı', 'ders'],
-    [0.08, `Protein ağırlıklı kahvaltı${dietLabel}`, 'saglik'],
-    [0.14, `${workLabel}1. Derin Odak Bloğu (En kritik iş)`, 'is'],
-    [0.24, 'Kısa esneme, su molası & göz dinlendirme', 'saglik'],
-    [0.28, `${workLabel}2. Derin Odak Bloğu (Üretim / İlerleme)`, 'is'],
-    [0.39, 'Öğle yemeği & 15 dk telefonsuz dinlenme', 'saglik'],
-    [0.46, 'İletişim, mesajlar & küçük operasyonel işler', 'is'],
-    [0.55, 'Öğleden sonra toparlama & 3. Odak Bloğu', 'is'],
-    [0.66, 'Gelişim / okuma / yeni beceri çalışması (30 dk)', 'ders'],
-    [0.74, 'Tempolu yürüyüş veya fiziksel antrenman', 'saglik'],
-    [0.83, 'Akşam yemeği & gün içi su hedefini tamamlama', 'saglik'],
-    [0.91, 'Gün sonu değerlendirmesi & yarının 3 önceliği', 'diger'],
-    [0.96, 'Ekranları kapat, oda ışığını kıs & uyku hazırlığı', 'saglik']
+  const allBlocks = [
+    { desc: 'Büyük 1 bardak su & kısa zihin netleştirme', type: 'saglik' },
+    { desc: `${workLabel}1. Derin Odak Bloğu (En kritik iş)`, type: 'is' },
+    { desc: 'Kısa esneme, su molası & göz dinlendirme', type: 'saglik' },
+    { desc: `${workLabel}2. Derin Odak Bloğu (Üretim / İlerleme)`, type: 'is' },
+    { desc: `Beslenme molası${dietLabel} & telefonsuz dinlenme`, type: 'saglik' },
+    { desc: 'İletişim, mesajlar & operasyonel işler', type: 'is' },
+    { desc: 'Gelişim / okuma / yeni beceri çalışması', type: 'ders' },
+    { desc: 'Tempolu yürüyüş veya fiziksel antrenman', type: 'saglik' },
+    { desc: 'Akşam yemeği & gün içi su hedefini tamamlama', type: 'saglik' },
+    { desc: 'Gün sonu değerlendirmesi & yarının 3 önceliği', type: 'diger' },
+    { desc: 'Ekranları kapat, ışıkları kıs & uyku hazırlığı', type: 'saglik' }
   ];
 
-  const tasks = slots.map(([ratio, desc, type]) => ({
-    time: fmt(wakeM + Math.round((span * ratio) / 5) * 5),
-    desc,
-    type
+  // Pick realistic number of blocks based on remaining time (~1 block per 45-60 mins)
+  const targetCount = Math.max(5, Math.min(allBlocks.length, Math.round(remaining / 50)));
+  const selected = allBlocks.slice(allBlocks.length - targetCount);
+  const step = Math.max(15, Math.floor(remaining / Math.max(1, selected.length)));
+
+  const tasks = selected.map((blk, i) => ({
+    time: fmt(startM + Math.round((i * step) / 5) * 5),
+    desc: blk.desc,
+    type: blk.type
   }));
 
   return [
-    { action: 'CLEAR_ALL_TASKS' },
+    { action: 'REPLACE_OPEN_TASKS' },
     { action: 'ADD_TASKS', tasks }
   ];
 }
@@ -335,7 +346,7 @@ export function renderChatLog() {
       wBtn.type = 'button';
       wBtn.className = 'btn btn-primary btn-sm';
       wBtn.style.marginTop = '8px';
-      wBtn.textContent = m.waterLogged ? '💧 Eklendi ✓' : '💧 Su İçtim (+1 Bardak)';
+      wBtn.textContent = m.waterLogged ? 'Su Eklendi ✓' : 'Su İçtim (+1 Bardak)';
       wBtn.disabled = !!m.waterLogged;
       wBtn.addEventListener('click', () => {
         s.water = Math.min(s.waterGoal, s.water + 1);
@@ -376,14 +387,14 @@ function buildApprovalCard(actions) {
     : '';
 
   card.innerHTML = `
-    <div style="font-size:0.74rem;font-weight:900;letter-spacing:0.6px;color:var(--accent);">🛡️ JARVIS TÜRKÇE ONAY KARTI</div>
+    <div style="font-size:0.74rem;font-weight:900;letter-spacing:0.6px;color:var(--accent);">JARVIS ONAY KARTI</div>
     <div class="jarvis-action-list">
       ${actions.map(a => `<div class="jarvis-action-item">${describeActionTurkish(a)}</div>`).join('')}
     </div>
     ${previewHtml}
     <div style="display:flex;gap:8px;margin-top:10px;">
-      <button type="button" class="btn btn-outline btn-full btn-sm" id="jarvisDeclineBtn">✖️ Vazgeç</button>
-      <button type="button" class="btn btn-success btn-full btn-sm" id="jarvisApproveBtn">✅ Onayla ve Uygula</button>
+      <button type="button" class="btn btn-outline btn-full btn-sm" id="jarvisDeclineBtn">Vazgeç</button>
+      <button type="button" class="btn btn-success btn-full btn-sm" id="jarvisApproveBtn">Onayla ve Uygula</button>
     </div>
   `;
 
@@ -414,12 +425,12 @@ function buildFallbackCard(reason) {
   const alts = FALLBACK_MODELS.filter(m => m !== curModel);
 
   wrap.innerHTML = `
-    <div style="font-size:0.74rem;font-weight:900;color:var(--pomodoro);margin-bottom:4px;">⚡ AKILLI YEDEK ÇÖZÜM</div>
+    <div style="font-size:0.74rem;font-weight:900;color:var(--pomodoro);margin-bottom:4px;">AKILLI YEDEK ÇÖZÜM</div>
     <div style="font-size:0.8rem;color:var(--text-muted);margin-bottom:8px;">${esc(reason)}</div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;">
-      ${alts.map(m => `<button type="button" class="btn btn-outline btn-sm alt-model-btn" data-model="${esc(m)}">🔄 ${esc(m)}</button>`).join('')}
-      <button type="button" class="btn btn-primary btn-sm local-plan-btn">📅 Yerel Tam Gün Planı Öner</button>
-      <button type="button" class="btn btn-outline btn-sm open-key-btn">⚙️ API Ayarları</button>
+      ${alts.slice(0, 2).map(m => `<button type="button" class="btn btn-outline btn-sm alt-model-btn" data-model="${esc(m)}">${esc(m)}</button>`).join('')}
+      <button type="button" class="btn btn-primary btn-sm local-plan-btn">Kalan Günü Planla</button>
+      <button type="button" class="btn btn-outline btn-sm open-key-btn">Ayarları Aç</button>
     </div>
   `;
 
@@ -428,7 +439,7 @@ function buildFallbackCard(reason) {
       store.state.geminiModel = btn.dataset.model;
       saveState();
       applyTheme();
-      showToast(`🔄 Ana model ${btn.dataset.model} olarak güncellendi.`);
+      showToast(`Ana model ${btn.dataset.model} olarak güncellendi.`);
     });
   });
 
@@ -438,7 +449,7 @@ function buildFallbackCard(reason) {
     store.pendingApproval = generateLocalFullDayPlan();
     store.state.chatDisplay.push({
       role: 'ai',
-      text: `Profilindeki uyanma (${store.state.userProfile.wake}) ve uyuma (${store.state.userProfile.sleep}) saatlerine göre 14 görevlik gerçekçi tam gün programı hazırladım. Onaylıyor musun?`
+      text: `Şu anki saatten uyku saatine (${store.state.userProfile.sleep}) kadar gerçekçi bir plan hazırladım. Onaylıyor musun?`
     });
     saveState();
     renderChatLog();
@@ -454,8 +465,8 @@ function buildCalibrationCard(stepIdx) {
 
   card.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-      <span style="font-size:0.74rem;font-weight:900;color:var(--purple);">🧠 PROFİL KALİBRASYONU · ${esc(q.title)}</span>
-      <button type="button" class="btn btn-outline btn-sm" id="calCancelBtn" style="padding:3px 8px;font-size:0.7rem;">Kapat</button>
+      <span style="font-size:0.74rem;font-weight:900;color:var(--purple);">PROFİL KALİBRASYONU · ${esc(q.title)}</span>
+      <button type="button" class="btn btn-outline btn-sm" id="calCancelBtn" style="min-height:34px;padding:4px 10px;font-size:0.74rem;">Kapat</button>
     </div>
     <div style="font-size:0.88rem;font-weight:700;margin-bottom:8px;">${esc(q.question)}</div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
@@ -484,12 +495,12 @@ function buildCalibrationCard(stepIdx) {
       store.calibrationStep = -1;
       store.state.chatDisplay.push({
         role: 'ai',
-        text: `Harika! Artık seni çok daha iyi tanıyorum (${p.work || 'işin'}, ${p.peak || 'zirve saatlerin'}, ${p.goal || 'hedefin'}). İstersen şimdi senin için tam gün planı hazırlayabilirim!`
+        text: `Harika! Artık seni çok daha iyi tanıyorum (${p.work || 'işin'}, ${p.peak || 'zirve saatlerin'}, ${p.goal || 'hedefin'}). Şu andan itibaren gününü planlamamı ister misin?`
       });
       store.pendingApproval = generateLocalFullDayPlan();
       saveState();
       triggerRender({ allowDropAnimation: false });
-      showToast('🧠 Profil kalibrasyonu tamamlandı!');
+      showToast('Profil kalibrasyonu tamamlandı!');
     } else {
       renderChatLog();
     }
@@ -514,7 +525,7 @@ export function startCalibrationWizard() {
   if (!store.state.chatDisplay.length) {
     store.state.chatDisplay.push({
       role: 'ai',
-      text: 'Seni derinlemesine tanıyıp nokta atışı planlar yapabilmem için 6 kısa kalibrasyon sorusu hazırladım:'
+      text: 'Seni yakından tanıyıp nokta atışı planlar yapabilmem için 6 kısa soru hazırladım:'
     });
   }
   renderChatLog();
@@ -537,11 +548,14 @@ async function callGeminiWithFallback(requestBody) {
 
   for (let i = 0; i < models.length; i++) {
     const modelId = models[i];
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(s.geminiKey.trim())}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`;
     try {
       const res = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': s.geminiKey.trim()
+        },
         body: JSON.stringify(requestBody)
       });
       if (!res.ok) {
@@ -551,7 +565,7 @@ async function callGeminiWithFallback(requestBody) {
           (res.status === 400 && /model|not found|invalid|unsupported/i.test(msg)) ||
           /high demand|overload|unavailable|not found|quota/i.test(msg);
         if (isRetryable && i < models.length - 1) {
-          showToast(`⚡ ${modelId} yanıt vermedi, otomatik ${models[i + 1]} deneniyor...`);
+          showToast(`${modelId} yanıt vermedi, ${models[i + 1]} deneniyor...`);
           continue;
         }
         throw new Error(msg);
@@ -579,8 +593,8 @@ export async function askGemini(overridePrompt = null) {
     s.chatDisplay.push({ role: 'user', text: promptText || '📷 Fotoğraf analizi' });
     s.chatDisplay.push({
       role: 'ai',
-      text: 'Gemini API anahtarı henüz girilmemiş. Ayarlardan anahtarını ekleyebilir veya aşağıdaki Yerel Tam Gün Planlayıcı ile hemen gününü kurabilirsin:',
-      fallbackReason: 'API anahtarı bulunamadı. Yerel planlayıcıyı kullanabilir veya ayarlardan anahtar ekleyebilirsin.'
+      text: 'Gemini API anahtarı henüz girilmemiş. Ayarlardan anahtarını ekleyebilir veya kalan günün için akıllı plan oluşturabilirsin:',
+      fallbackReason: 'API anahtarı bulunamadı.'
     });
     saveState();
     renderChatLog();
@@ -591,14 +605,16 @@ export async function askGemini(overridePrompt = null) {
   s.chatDisplay.push({ role: 'ai', text: 'Jarvis düşünüyor... 🧠' });
   renderChatLog();
 
+  const now = new Date();
+  const nowHHMM = now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
   const completedTasks = s.schedule.filter(t => t.completed);
   const pendingTasks = s.schedule.filter(t => !t.completed);
   const prevStep = completedTasks.length ? completedTasks[completedTasks.length - 1].desc : 'Henüz tamamlanan adım yok';
   const nextStep = pendingTasks.length ? `${pendingTasks[0].time} - ${pendingTasks[0].desc}` : 'Planlanmış sonraki adım yok';
 
-  const sysPrompt = `Sen 'Jarvis' (Life Center AI) adında aşırı zeki, stratejik ve kullanıcıyı derinden tanıyan Türkçe kişisel yaşam asistanısın.
+  const sysPrompt = `Sen 'Jarvis' adında zeki, stratejik ve kullanıcıyı derinden tanıyan Türkçe kişisel yaşam asistanısın.
 PROFİL: ${JSON.stringify(s.userProfile)}
-TARİH/SAAT: ${todayISO()} ${new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}
+TARİH/SAAT: ${todayISO()} ${nowHHMM}
 DURUM: Su ${s.water}/${s.waterGoal}, Odak ${s.pomoCount}/${s.pomoGoal}, DP ${s.stats.coin}, Seri ${s.stats.days} gün.
 ÖNCEKİ ADIM: ${prevStep}
 SIRADAKİ BEKLEYEN ADIM: ${nextStep}
@@ -607,11 +623,13 @@ MEVCUT PROGRAM: ${JSON.stringify(s.schedule.map(t => ({ time: t.time, desc: t.de
 KESİN KURALLAR:
 1. SADECE şu JSON formatında yanıt dön (başka hiçbir metin veya markdown kod bloğu ekleme):
 {"reply":"Kullanıcıya Türkçe samimi yanıtın (ASLA JSON kodu veya teknik isim içermez)","waterSuggestion":false,"actions":[]}
-2. TAM GÜN PLANLAMA: Kullanıcı "günümü planla", "tam gün planla" veya benzeri bir şey istediğinde, uyanma (${s.userProfile.wake}) saatinden uyuma (${s.userProfile.sleep}) saatine kadar EN AZ 12-15 görevlik (sabah rutini, derin çalışma blokları, molalar, öğünler, yürüyüş/spor, akşam toparlama, uyku hazırlığı) GERÇEKÇİ bir planı ADD_TASKS içine koy!
-3. SU KURALI: Kullanıcı açıkça "su içtim" veya "su ekle" demedikçe ASLA actions içine ADD_WATER koyma! Sadece su içmesini hatırlatmak istersen "waterSuggestion": true yap; kullanıcı ekrandaki "Su İçtim" butonuna kendi basacak.
-4. ÖNGÖRÜ & TANIŞMA: Kullanıcının profili eksikse zaman zaman tek bir keskin soru sor; öğrendiğin bilgiyi UPDATE_PROFILE ile kaydet.
-5. KULLANILABİLİR ACTIONS:
-- {"action":"ADD_TASKS","tasks":[{"time":"08:00","desc":"...","type":"is|saglik|ders|namaz|diger"}]}
+2. ŞU ANDAN İTİBAREN PLANLAMA: Kullanıcı "günümü planla", "kalan günümü planla" veya benzeri bir şey istediğinde:
+   - Eğer saat uyanma saatini (${s.userProfile.wake}) geçmişse ve kullanıcı özel olarak "sabahtan" veya "yarın" demediyse, ASLA geçmiş saatlere (ör. ${nowHHMM} öncesine) görev ekleme! Planı ŞU ANKİ SAATTEN (${nowHHMM} sonrası) uyuma saatine (${s.userProfile.sleep}) kadar gerçekçi bloklarla kur (kalan saate göre 6–14 görev) ve önce REPLACE_OPEN_TASKS koyarak tamamlanmış görevleri koru!
+   - Eğer sabah başındaysa uyanmadan uykuya en az 12-15 görevlik plan kur.
+3. SU KURALI: Kullanıcı açıkça "su içtim" veya "su ekle" demedikçe ASLA actions içine ADD_WATER koyma! Sadece su içmesini hatırlatmak istersen "waterSuggestion": true yap.
+4. KULLANILABİLİR ACTIONS:
+- {"action":"REPLACE_OPEN_TASKS"}
+- {"action":"ADD_TASKS","tasks":[{"time":"14:30","desc":"...","type":"is|saglik|ders|namaz|diger"}]}
 - {"action":"UPDATE_TASK","oldTime":"09:00","newTime":"09:30","newDesc":"...","newType":"is","completed":true}
 - {"action":"DELETE_TASK","time":"09:00"}
 - {"action":"CLEAR_ALL_TASKS"}
@@ -635,8 +653,7 @@ KESİN KURALLAR:
   };
 
   try {
-    const { json, usedModel } = await callGeminiWithFallback(requestBody);
-    document.getElementById('activeModelLabel').textContent = usedModel;
+    const { json } = await callGeminiWithFallback(requestBody);
     const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '{"reply":"Yanıt alınamadı.","waterSuggestion":false,"actions":[]}';
     const parsed = parseJarvisEnvelope(rawText);
 
@@ -666,7 +683,7 @@ KESİN KURALLAR:
   } catch (err) {
     s.chatDisplay[s.chatDisplay.length - 1] = {
       role: 'ai',
-      text: 'Şu anda AI sunucularında yoğunluk veya kota kısıtı var. İstersen alternatif modele geçebilir ya da Yerel Tam Gün Planlayıcıyı kullanabilirsin.',
+      text: 'Şu anda AI sunucularında yoğunluk veya bağlantı sorunu var. İstersen alternatif modele geçebilir ya da yerel planlayıcıyı kullanabilirsin.',
       fallbackReason: err.message
     };
     saveState();

@@ -4,18 +4,18 @@ export const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 export const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
 
 export const PREMIUM_BGS = [
-  { id: 'bg_cosmic', name: 'Kozmik Siyah', cost: 0, css: 'radial-gradient(circle at 50% -20%, #1c1e38 0%, #05060b 78%)' },
-  { id: 'bg_oled', name: 'OLED Zifiri', cost: 0, css: 'linear-gradient(#000000, #000000)' },
-  { id: 'bg_aurora', name: 'Aurora Mor', cost: 60, css: 'radial-gradient(circle at 12% 0%, #3a006e 0%, transparent 52%), radial-gradient(circle at 88% 100%, #1a0038 0%, #05060b 100%)' },
-  { id: 'bg_ocean', name: 'Gece Okyanusu', cost: 60, css: 'radial-gradient(circle at 82% 0%, #00356b 0%, transparent 52%), radial-gradient(circle at 18% 100%, #001833 0%, #05060b 100%)' },
-  { id: 'bg_mars', name: 'Mars Kızılı', cost: 80, css: 'radial-gradient(circle at 50% 0%, #611d00 0%, transparent 52%), radial-gradient(circle at 50% 100%, #240800 0%, #05060b 100%)' },
-  { id: 'bg_emerald', name: 'Zümrüt Ormanı', cost: 80, css: 'radial-gradient(circle at 0% 50%, #004720 0%, transparent 52%), radial-gradient(circle at 100% 50%, #001f0d 0%, #05060b 100%)' }
+  { id: 'bg_cosmic', name: 'Kozmik Siyah', cost: 0, swatch: 'linear-gradient(135deg, #1a1f3d, #05060b)', css: 'radial-gradient(circle at 50% -18%, #1a1f3d 0%, #05060b 78%)' },
+  { id: 'bg_oled', name: 'OLED Zifiri', cost: 0, swatch: 'linear-gradient(135deg, #11131a, #000000)', css: 'linear-gradient(#000000, #000000)' },
+  { id: 'bg_aurora', name: 'Aurora Mor', cost: 60, swatch: 'linear-gradient(135deg, #6d28d9, #1a0038)', css: 'radial-gradient(circle at 12% 0%, #3a006e 0%, transparent 52%), radial-gradient(circle at 88% 100%, #1a0038 0%, #05060b 100%)' },
+  { id: 'bg_ocean', name: 'Gece Okyanusu', cost: 60, swatch: 'linear-gradient(135deg, #0284c7, #001833)', css: 'radial-gradient(circle at 82% 0%, #00356b 0%, transparent 52%), radial-gradient(circle at 18% 100%, #001833 0%, #05060b 100%)' },
+  { id: 'bg_mars', name: 'Mars Kızılı', cost: 80, swatch: 'linear-gradient(135deg, #c2410c, #240800)', css: 'radial-gradient(circle at 50% 0%, #611d00 0%, transparent 52%), radial-gradient(circle at 50% 100%, #240800 0%, #05060b 100%)' },
+  { id: 'bg_emerald', name: 'Zümrüt Ormanı', cost: 80, swatch: 'linear-gradient(135deg, #059669, #001f0d)', css: 'radial-gradient(circle at 0% 50%, #004720 0%, transparent 52%), radial-gradient(circle at 100% 50%, #001f0d 0%, #05060b 100%)' }
 ];
 
 export const BIOMES = [
-  { id: 'classic', name: 'Klasik Orman', icon: '🌲', cost: 0 },
-  { id: 'sakura', name: 'Kiraz Çiçeği', icon: '🌸', cost: 120 },
-  { id: 'crystal', name: 'Kristal Biyom', icon: '💎', cost: 200 }
+  { id: 'classic', name: 'Klasik Orman', icon: '🌲', swatch: 'linear-gradient(135deg, #22c55e, #15803d)', cost: 0 },
+  { id: 'sakura', name: 'Kiraz Çiçeği', icon: '🌸', swatch: 'linear-gradient(135deg, #f472b6, #db2777)', cost: 120 },
+  { id: 'crystal', name: 'Kristal Biyom', icon: '💎', swatch: 'linear-gradient(135deg, #2dd4bf, #0d9488)', cost: 200 }
 ];
 
 export function esc(str) {
@@ -70,12 +70,13 @@ export const VoiceVault = {
 export function createDefaultState() {
   const today = todayISO();
   return {
-    version: 13,
+    version: 15,
+    onboardingDone: false,
     firstUseDate: today,
     userProfile: {
-      name: 'Hasancan', age: '', height: '', weight: '',
+      name: '', age: '', height: '', weight: '',
       wake: '07:30', sleep: '23:30', work: '', peak: '09:00 - 13:00',
-      triggers: 'Telefon, büyük işler', diet: '', goal: 'İstikrarlı Disiplin',
+      triggers: '', diet: '', goal: 'İstikrarlı Disiplin',
       tone: 'strategic'
     },
     climateOverride: 'auto',
@@ -89,11 +90,12 @@ export function createDefaultState() {
     lastFinishedDate: today,
     lastEmergencyDate: '',
     emergencyPenaltyAppliedDate: '',
+    dismissedNudgeDate: '',
     hasVoiceCapsule: false,
     schedule: [],
     userDefaultSchedule: [],
     pomoCount: 0,
-    pomoGoal: 12,
+    pomoGoal: 4,
     pomoWorkMins: 25,
     pomoBreakMins: 5,
     water: 0,
@@ -132,12 +134,14 @@ export function createDefaultState() {
   };
 }
 
-export function hydrateState(parsed) {
+export function hydrateState(parsed, isExistingInstall = true) {
   const def = createDefaultState();
   const s = { ...def, ...(parsed || {}) };
   s.userProfile = { ...def.userProfile, ...(parsed?.userProfile || {}) };
   s.stats = { ...def.stats, ...(parsed?.stats || {}) };
   s.inputs = { ...def.inputs, ...(parsed?.inputs || {}) };
+  s.onboardingDone = parsed?.onboardingDone !== undefined ? !!parsed.onboardingDone : isExistingInstall;
+
   if (!s.firstUseDate) s.firstUseDate = todayISO();
   if (!Array.isArray(s.schedule)) s.schedule = [];
   s.schedule = s.schedule.map(t => ({
@@ -146,6 +150,7 @@ export function hydrateState(parsed) {
     desc: t.desc || '',
     type: t.type || t.tag || 'diger',
     locked: !!t.locked,
+    isRoutine: !!t.isRoutine,
     completed: !!t.completed,
     dpAwarded: Number(t.dpAwarded) || 0,
     daysCarried: Number(t.daysCarried) || 0,
@@ -155,6 +160,7 @@ export function hydrateState(parsed) {
     subtasks: Array.isArray(t.subtasks) ? t.subtasks : [],
     expanded: !!t.expanded
   }));
+
   if (!Array.isArray(s.customTypes) || !s.customTypes.length) s.customTypes = def.customTypes;
   if (!Array.isArray(s.customRewards) || !s.customRewards.length) s.customRewards = def.customRewards;
   if (!Array.isArray(s.unlockedItems)) s.unlockedItems = def.unlockedItems;
@@ -164,6 +170,13 @@ export function hydrateState(parsed) {
   if (!Array.isArray(s.globalNotes)) s.globalNotes = [];
   if (!Array.isArray(s.chatHistory)) s.chatHistory = [];
   if (!Array.isArray(s.chatDisplay)) s.chatDisplay = [];
+
+  // Clean up any stuck "thinking" bubble from interrupted reloads and cap history
+  s.chatDisplay = s.chatDisplay
+    .filter(m => m && m.text !== 'Jarvis düşünüyor... 🧠')
+    .slice(-40);
+  s.chatHistory = s.chatHistory.slice(-20);
+
   if (!s.geminiModel) s.geminiModel = DEFAULT_MODEL;
   return s;
 }
@@ -171,11 +184,11 @@ export function hydrateState(parsed) {
 export function loadState() {
   try {
     const raw = localStorage.getItem(DB_KEY);
-    if (raw) return hydrateState(JSON.parse(raw));
+    if (raw) return hydrateState(JSON.parse(raw), true);
     for (const key of PREV_KEYS) {
       const oldRaw = localStorage.getItem(key);
       if (oldRaw) {
-        const migrated = hydrateState(JSON.parse(oldRaw));
+        const migrated = hydrateState(JSON.parse(oldRaw), true);
         localStorage.setItem(DB_KEY, JSON.stringify(migrated));
         return migrated;
       }
@@ -190,13 +203,17 @@ export const store = {
   currentFilter: 'all',
   editingCatId: null,
   editingNoteId: null,
+  editingTaskId: null,
+  activeFocusTaskId: null,
   attachedImage: null,
   micRec: null,
   isRecording: false,
   mediaRecorder: null,
-  emergencyDeadline: null,
   pendingApproval: null,
   calibrationStep: -1,
+  onboardingStep: 0,
+  lastDeletedTask: null,
+  toastTimer: null,
   pomoTimer: {
     running: false,
     paused: false,

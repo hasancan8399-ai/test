@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lifeos-v14-shell-2';
+const CACHE_NAME = 'lifeos-v16-shell';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -6,18 +6,19 @@ const SHELL_ASSETS = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-512.svg',
-  './css/tokens.css',
-  './css/layout.css',
-  './css/components.css',
-  './css/forest.css',
-  './js/app.js',
-  './js/state.js',
-  './js/audio.js',
-  './js/economy.js',
-  './js/forest.js',
-  './js/flow.js',
-  './js/jarvis.js',
-  './js/ui.js'
+  './css/tokens.css?v=16',
+  './css/layout.css?v=16',
+  './css/components.css?v=16',
+  './css/forest.css?v=16',
+  './js/app.js?v=16',
+  './js/state.js?v=16',
+  './js/audio.js?v=16',
+  './js/economy.js?v=16',
+  './js/forest.js?v=16',
+  './js/flow.js?v=16',
+  './js/jarvis.js?v=16',
+  './js/ui.js?v=16',
+  './js/icons.js?v=16'
 ];
 
 self.addEventListener('install', (event) => {
@@ -46,7 +47,7 @@ self.addEventListener('fetch', (event) => {
   if (url.hostname.includes('generativelanguage.googleapis.com')) return;
 
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then((networkRes) => {
         if (networkRes && networkRes.status === 200) {
           const copy = networkRes.clone();

@@ -1,48 +1,53 @@
 import {
-  store, PREMIUM_BGS, DEFAULT_MODEL, DB_KEY, todayISO, uid,
+  store, DEFAULT_MODEL, DB_KEY, todayISO, uid,
   createDefaultState, hydrateState, saveState
-} from './state.js';
-import { SoundEngine } from './audio.js';
+} from './state.js?v=16';
+import { SoundEngine } from './audio.js?v=16';
 import {
   computeMetrics, updateStockIndex, reconcileSeedsWithProgress, adjustedPrice
-} from './economy.js';
-import { FXEngine, ForestEngine, renderApple } from './forest.js';
+} from './economy.js?v=16';
+import { FXEngine, ForestEngine, renderApple } from './forest.js?v=16';
 import {
   setUIRenderCallback, showToast, spawnDpFloat, showConfirm, applyTheme,
-  renderAnalytics, renderStore, celebratePurchase, openVoiceCapsuleModal, toggleRecordCapsule,
-  playVoiceCapsule, openSettingsModal, openCategoryModal, exportJSON, exportICS
-} from './ui.js';
+  initBottomSheets, renderAnalytics, renderStore, celebratePurchase,
+  openVoiceCapsuleModal, toggleRecordCapsule, playVoiceCapsule,
+  openSettingsModal, maybeOpenOnboarding, renderOnboardingStep,
+  openCategoryModal, exportJSON, exportICS
+} from './ui.js?v=16';
 import {
   setFlowCallbacks, checkDayRollover, promoteDueNotes, sortSchedule,
   renderShadowTwin, renderFocusBoss, checkScarcityEmergency, renderMicroFocus,
-  populatePomoWheels, updatePomoUI, startPomodoro, togglePausePomodoro,
-  stopPomodoro, tickPomodoro, renderPomoAndWater, parseNaturalLanguageTask,
-  renderFlowSection, updateKronosTimeline, shiftRoutine, autoShiftDelays,
-  smartDistributeTasks
-} from './flow.js';
+  openFocusModeModal, applyFocusPreset, updatePomoUI, startPomodoro,
+  togglePausePomodoro, stopPomodoro, tickPomodoro, renderPomoAndWater,
+  parseNaturalLanguageTask, renderFlowSection, openTaskSheet, shiftRoutine,
+  autoShiftDelays, smartDistributeTasks
+} from './flow.js?v=16';
 import {
   setJarvisRenderCallback, renderChatLog, askGemini, startCalibrationWizard, normalizeModelId
-} from './jarvis.js';
+} from './jarvis.js?v=16';
 
 export function switchTab(tab) {
   store.currentTab = tab;
+  document.body.classList.toggle('tab-ai-active', tab === 'ai');
   document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
   document.getElementById(`view-${tab}`)?.classList.add('active');
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   SoundEngine.play('tap');
+
   if (tab === 'focus') {
     ForestEngine.resize();
     ForestEngine.updateEcosystem();
+    ForestEngine.startLoop();
   }
-  if (tab === 'flow') updateKronosTimeline();
+  if (tab === 'plan') renderFlowSection();
   if (tab === 'analytics') renderAnalytics();
   if (tab === 'store') renderStore();
+  if (tab === 'ai') renderChatLog();
 }
 
 export function renderAll({ allowDropAnimation = false } = {}) {
   const s = store.state;
   applyTheme();
-  populatePomoWheels();
   promoteDueNotes();
 
   const m = computeMetrics();
@@ -58,13 +63,20 @@ export function renderAll({ allowDropAnimation = false } = {}) {
   reconcileSeedsWithProgress(m.globalPct, {
     allowDropAnimation,
     onSeedSpawned: (spawned, shouldAnimate) => {
-      showToast('🌱 %10 barajı aşıldı! Elmadan düşen çekirdek ormana ekildi.');
-      if (shouldAnimate && spawned.length) {
-        ForestEngine.playSeedDropSequence(spawned[spawned.length - 1]);
+      const latestSeed = spawned[spawned.length - 1];
+      if (store.currentTab === 'focus') {
+        showToast('Elmadan düşen çekirdek ormana ekildi!');
+        if (shouldAnimate && latestSeed) ForestEngine.playSeedDropSequence(latestSeed);
+      } else {
+        showToast('Ormana yeni tohum düştü!', {
+          actionLabel: 'İzle',
+          duration: 4500,
+          onAction: () => ForestEngine.playSeedDropSequence(latestSeed, { forceFocusSwitch: true })
+        });
       }
     },
     onSeedRolledBack: () => {
-      showToast('↩️ Geri alma algılandı: Son düşen tohum geri çekildi.');
+      showToast('Son düşen tohum geri çekildi.');
     }
   });
 
@@ -83,12 +95,14 @@ export function renderAll({ allowDropAnimation = false } = {}) {
   renderApple(m.globalPct);
   ForestEngine.updateEcosystem();
   renderPomoAndWater();
-  renderFlowSection();
-  renderChatLog();
-  renderAnalytics();
-  renderStore();
   updatePomoUI();
   checkScarcityEmergency();
+
+  // Tab-aware heavy rendering (render active tab + Plan/Chat when needed)
+  renderFlowSection();
+  if (store.currentTab === 'analytics') renderAnalytics();
+  if (store.currentTab === 'store') renderStore();
+  if (store.currentTab === 'ai') renderChatLog();
 }
 
 function updateClockAndAdaptiveMode() {
@@ -96,65 +110,103 @@ function updateClockAndAdaptiveMode() {
   document.getElementById('dateDisplay').textContent = now.toLocaleDateString('tr-TR', {
     weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'
   });
-  const h = now.getHours();
-  const b = document.getElementById('adaptiveModeBadge');
-  if (h >= 5 && h < 11) b.textContent = '☀️ Sabah Başlangıcı';
-  else if (h >= 11 && h < 18) b.textContent = '⚡ Derin Odak';
-  else if (h >= 18 && h < 22) b.textContent = '🌆 Akşam Toparlama';
-  else b.textContent = '🌙 Gece & Dinlenme';
   checkDayRollover();
   checkScarcityEmergency();
 }
 
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  navigator.serviceWorker.register('./sw.js?v=16').then(reg => {
+    reg.addEventListener('updatefound', () => {
+      const nw = reg.installing;
+      if (!nw) return;
+      nw.addEventListener('statechange', () => {
+        if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+          showToast('Yeni sürüm hazır!', {
+            actionLabel: 'Yenile',
+            duration: 6000,
+            onAction: () => window.location.reload()
+          });
+        }
+      });
+    });
+  }).catch(() => {});
 }
 
 function initEvents() {
   const s = () => store.state;
 
+  // Navigation (both mobile bottom nav & desktop sidebar)
   document.querySelectorAll('.nav-btn').forEach(btn => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
 
-  document.getElementById('voiceCapsuleBtn').addEventListener('click', () => openVoiceCapsuleModal());
+  document.getElementById('headerDpPill').addEventListener('click', () => switchTab('store'));
+  document.getElementById('openFocusModeBtn').addEventListener('click', () => openFocusModeModal());
+  document.getElementById('sidebarFocusBtn').addEventListener('click', () => openFocusModeModal());
+  document.getElementById('vitalFocusOpenBtn').addEventListener('click', () => openFocusModeModal());
+  document.getElementById('closeFocusModeBtn').addEventListener('click', () => document.getElementById('focusModeModal').classList.remove('open'));
+
+  // Water quick controls on Bugün
+  document.getElementById('waterMinusBtn').addEventListener('click', () => {
+    if (s().water <= 0) return;
+    SoundEngine.play('tap');
+    s().water -= 1;
+    saveState();
+    renderAll({ allowDropAnimation: false });
+  });
+  document.getElementById('waterPlusBtn').addEventListener('click', () => {
+    SoundEngine.play('tap');
+    s().water = Math.min(s().waterGoal, s().water + 1);
+    saveState();
+    renderAll({ allowDropAnimation: true });
+  });
+
+  // Gentle nudge controls
+  document.getElementById('emergencyActBtn').addEventListener('click', () => {
+    smartDistributeTasks();
+  });
+  document.getElementById('nudgeCapsuleBtn').addEventListener('click', () => playVoiceCapsule());
+  document.getElementById('dismissNudgeBtn').addEventListener('click', () => {
+    s().dismissedNudgeDate = todayISO();
+    saveState();
+    document.getElementById('emergencyBanner').classList.remove('visible');
+  });
+
+  // Voice capsule & Purchase modals
+  document.getElementById('openCapsuleFromSettingsBtn').addEventListener('click', () => {
+    document.getElementById('settingsModal').classList.remove('open');
+    openVoiceCapsuleModal();
+  });
   document.getElementById('closeVoiceCapsuleBtn').addEventListener('click', () => document.getElementById('voiceCapsuleModal').classList.remove('open'));
   document.getElementById('recordCapsuleBtn').addEventListener('click', toggleRecordCapsule);
   document.getElementById('playCapsuleBtn').addEventListener('click', playVoiceCapsule);
   document.getElementById('closePurchaseModalBtn').addEventListener('click', () => document.getElementById('purchaseModal').classList.remove('open'));
-  document.getElementById('emergencyActBtn').addEventListener('click', () => {
-    switchTab('flow');
-    if (s().hasVoiceCapsule) playVoiceCapsule();
-  });
 
-  document.getElementById('soundToggleBtn').addEventListener('click', () => {
-    s().soundEnabled = !s().soundEnabled;
-    saveState();
-    applyTheme();
-    showToast(s().soundEnabled ? '🔊 Ses efektleri açık.' : '🔇 Ses efektleri kapalı.');
-  });
-
-  document.getElementById('themeBtn').addEventListener('click', () => {
-    s().theme = s().theme === 'light' ? 'dark' : 'light';
-    saveState();
-    applyTheme();
-  });
-
-  document.getElementById('bgBtn').addEventListener('click', () => {
-    s().theme = 'dark';
-    const un = PREMIUM_BGS.filter(b => s().unlockedItems.includes(b.id));
-    s().bgIndex = (s().bgIndex + 1) % Math.max(1, un.length);
-    saveState();
-    applyTheme();
-    showToast(`🎨 Arka plan: ${un[s().bgIndex]?.name || 'Kozmik'}`);
-  });
-
+  // Settings Sheet
   document.getElementById('settingsBtn').addEventListener('click', openSettingsModal);
   document.getElementById('closeSettingsBtn').addEventListener('click', () => document.getElementById('settingsModal').classList.remove('open'));
+
+  document.getElementById('set-theme-toggle').addEventListener('change', (e) => {
+    s().theme = e.target.checked ? 'light' : 'dark';
+    saveState();
+    applyTheme();
+  });
+  document.getElementById('set-sound-toggle').addEventListener('change', (e) => {
+    s().soundEnabled = e.target.checked;
+    saveState();
+    applyTheme();
+  });
+  document.getElementById('set-bg-select').addEventListener('change', (e) => {
+    s().theme = 'dark';
+    s().bgIndex = Number(e.target.value) || 0;
+    saveState();
+    applyTheme();
+  });
+
   document.getElementById('saveSettingsBtn').addEventListener('click', () => {
     const p = s().userProfile;
-    p.name = document.getElementById('set-name').value.trim() || 'Dostum';
+    p.name = document.getElementById('set-name').value.trim();
     p.age = document.getElementById('set-age').value;
     p.height = document.getElementById('set-height').value;
     p.weight = document.getElementById('set-weight').value;
@@ -172,12 +224,12 @@ function initEvents() {
     saveState();
     document.getElementById('settingsModal').classList.remove('open');
     renderAll({ allowDropAnimation: false });
-    showToast('✅ Profil & sistem ayarları kaydedildi.');
+    showToast('Profil ve ayarlar kaydedildi.');
   });
 
   document.getElementById('enableNotifBtn').addEventListener('click', () => {
     if (!('Notification' in window)) return showToast('Tarayıcı bildirimleri desteklemiyor.');
-    Notification.requestPermission().then(p => showToast(p === 'granted' ? '🔔 Acil durum bildirimleri aktif!' : 'İzin verilmedi.'));
+    Notification.requestPermission().then(p => showToast(p === 'granted' ? 'Bildirimler aktif!' : 'İzin verilmedi.'));
   });
 
   document.getElementById('exportJsonBtn').addEventListener('click', exportJSON);
@@ -188,13 +240,13 @@ function initEvents() {
     const r = new FileReader();
     r.onload = () => {
       try {
-        store.state = hydrateState(JSON.parse(r.result));
+        store.state = hydrateState(JSON.parse(r.result), true);
         saveState();
         document.getElementById('settingsModal').classList.remove('open');
         renderAll({ allowDropAnimation: false });
-        showToast('📥 Yedek yüklendi!');
+        showToast('Yedek yüklendi!');
       } catch {
-        showToast('❌ Geçersiz JSON dosyası.');
+        showToast('Geçersiz JSON dosyası.');
       }
     };
     r.readAsText(f);
@@ -208,6 +260,7 @@ function initEvents() {
       onOk: () => {
         try { localStorage.removeItem(DB_KEY); } catch (e) {}
         store.state = createDefaultState();
+        store.state.onboardingDone = true;
         saveState();
         document.getElementById('settingsModal').classList.remove('open');
         renderAll({ allowDropAnimation: false });
@@ -216,43 +269,67 @@ function initEvents() {
     });
   });
 
+  // Forest Ambient Audio
   document.getElementById('ambientToggleBtn').addEventListener('click', () => {
     const on = SoundEngine.toggleAmbient();
-    document.getElementById('ambientToggleBtn').textContent = on ? '🌿 Ortam: Açık' : '🌿 Ortam: Kapalı';
+    document.getElementById('ambientToggleBtn').textContent = on ? 'Ortam: Açık' : 'Ortam: Kapalı';
+  });
+
+  // Focus Mode Presets & Controls
+  document.querySelectorAll('.preset-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const customBox = document.getElementById('customFocusInputs');
+      if (btn.dataset.preset === 'custom') {
+        customBox.style.display = 'grid';
+        document.querySelectorAll('.preset-pill').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        return;
+      }
+      customBox.style.display = 'none';
+      applyFocusPreset(Number(btn.dataset.work), Number(btn.dataset.break));
+    });
+  });
+  document.getElementById('customFocusWork').addEventListener('change', (e) => {
+    const w = Math.max(1, Math.min(180, Number(e.target.value) || 25));
+    const b = Math.max(1, Math.min(60, Number(document.getElementById('customFocusBreak').value) || 5));
+    applyFocusPreset(w, b);
+  });
+  document.getElementById('customFocusBreak').addEventListener('change', (e) => {
+    const w = Math.max(1, Math.min(180, Number(document.getElementById('customFocusWork').value) || 25));
+    const b = Math.max(1, Math.min(60, Number(e.target.value) || 5));
+    applyFocusPreset(w, b);
   });
 
   document.getElementById('pomoStartBtn').addEventListener('click', startPomodoro);
   document.getElementById('pomoPauseBtn').addEventListener('click', togglePausePomodoro);
   document.getElementById('pomoStopBtn').addEventListener('click', stopPomodoro);
-  document.getElementById('pomoWork').addEventListener('change', () => {
-    if (!store.pomoTimer.running && !store.pomoTimer.paused) stopPomodoro();
-  });
-  document.getElementById('pomoGoal').addEventListener('change', (e) => {
-    s().pomoGoal = Math.max(1, Math.min(30, Number(e.target.value) || 12));
+  document.getElementById('pomoGoalMinusBtn').addEventListener('click', () => {
+    s().pomoGoal = Math.max(1, s().pomoGoal - 1);
     saveState();
     renderAll({ allowDropAnimation: false });
   });
-  document.getElementById('waterGoal').addEventListener('change', (e) => {
-    s().waterGoal = Math.max(1, Math.min(20, Number(e.target.value) || 8));
+  document.getElementById('pomoGoalPlusBtn').addEventListener('click', () => {
+    s().pomoGoal = Math.min(16, s().pomoGoal + 1);
     saveState();
     renderAll({ allowDropAnimation: false });
   });
 
+  // Plan Tab — Smart NLP Add & Task Sheet
   const handleNlpAdd = () => {
     const inp = document.getElementById('nlpQuickInput');
     const parsed = parseNaturalLanguageTask(inp.value);
     if (!parsed) return;
     if (parsed.date && parsed.date > todayISO()) {
       s().globalNotes.push({ id: uid('note'), desc: parsed.desc, type: parsed.type, date: parsed.date, time: parsed.time });
-      showToast(`📅 Gelecek nota eklendi (${parsed.date} ${parsed.time})`);
+      showToast(`Gelecek randevuya eklendi (${parsed.date} ${parsed.time})`);
     } else {
       s().schedule.push({
         id: uid('tsk'), time: parsed.time, desc: parsed.desc, type: parsed.type,
-        locked: false, completed: false, dpAwarded: 0, daysCarried: 0, isBoss: false,
-        bossHp: 100, originalTime: parsed.time, subtasks: [], expanded: false
+        locked: false, isRoutine: false, completed: false, dpAwarded: 0, daysCarried: 0,
+        isBoss: false, bossHp: 100, originalTime: parsed.time, subtasks: [], expanded: false
       });
       sortSchedule();
-      showToast(`⚡ Eklendi: ${parsed.time} · ${parsed.desc}`);
+      showToast(`Eklendi: ${parsed.time} · ${parsed.desc}`);
     }
     inp.value = '';
     saveState();
@@ -260,28 +337,72 @@ function initEvents() {
   };
   document.getElementById('nlpQuickBtn').addEventListener('click', handleNlpAdd);
   document.getElementById('nlpQuickInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') handleNlpAdd(); });
+  document.getElementById('openNewTaskSheetBtn').addEventListener('click', () => openTaskSheet(null));
 
-  document.getElementById('saveTaskBtn').addEventListener('click', () => {
-    const desc = document.getElementById('newDesc').value.trim();
-    if (!desc) return showToast('Görev açıklaması yaz.');
-    const dateVal = document.getElementById('newDate').value;
-    const timeVal = document.getElementById('newTime').value || '12:00';
-    const typeVal = document.getElementById('newType').value || 'diger';
-    if (dateVal && dateVal > todayISO()) {
-      s().globalNotes.push({ id: uid('note'), desc, type: typeVal, date: dateVal, time: timeVal });
-      showToast('📝 Gelecek notlara eklendi.');
-    } else {
-      s().schedule.push({
-        id: uid('tsk'), time: timeVal, desc, type: typeVal,
-        locked: false, completed: false, dpAwarded: 0, daysCarried: 0, isBoss: false,
-        bossHp: 100, originalTime: timeVal, subtasks: [], expanded: false
-      });
-      sortSchedule();
-      showToast('✅ Bugünün akışına eklendi.');
-    }
-    document.getElementById('newDesc').value = '';
+  // Task Sheet Events
+  document.getElementById('closeTaskSheetBtn').addEventListener('click', () => document.getElementById('taskSheetModal').classList.remove('open'));
+  document.getElementById('ts-sub-add-btn').addEventListener('click', () => {
+    const inp = document.getElementById('ts-sub-input');
+    const val = inp.value.trim();
+    if (!val || !store.editingTaskId) return;
+    const t = s().schedule.find(x => x.id === store.editingTaskId);
+    if (!t) return;
+    t.subtasks.push({ desc: val, completed: false });
+    inp.value = '';
     saveState();
+    openTaskSheet(t.id);
+    renderFlowSection();
+  });
+  document.getElementById('ts-save-btn').addEventListener('click', () => {
+    const desc = document.getElementById('ts-desc').value.trim();
+    if (!desc) return showToast('Görev açıklaması yaz.');
+    const timeVal = document.getElementById('ts-time').value || '12:00';
+    const typeVal = document.getElementById('ts-type').value || 'diger';
+    const dateVal = document.getElementById('ts-date').value;
+    const isRoutine = document.getElementById('ts-routine').checked;
+    const locked = document.getElementById('ts-locked').checked;
+    const isBoss = document.getElementById('ts-boss').checked;
+
+    if (!store.editingTaskId) {
+      if (dateVal && dateVal > todayISO()) {
+        s().globalNotes.push({ id: uid('note'), desc, type: typeVal, date: dateVal, time: timeVal });
+        showToast('Gelecek randevulara eklendi.');
+      } else {
+        s().schedule.push({
+          id: uid('tsk'), time: timeVal, desc, type: typeVal,
+          locked, isRoutine, completed: false, dpAwarded: 0, daysCarried: 0,
+          isBoss, bossHp: 100, originalTime: timeVal, subtasks: [], expanded: false
+        });
+        sortSchedule();
+        showToast('Planına eklendi.');
+      }
+    } else {
+      const t = s().schedule.find(x => x.id === store.editingTaskId);
+      if (t) {
+        t.desc = desc;
+        t.time = timeVal;
+        t.type = typeVal;
+        t.isRoutine = isRoutine;
+        t.locked = locked;
+        if (isBoss && !t.isBoss) { t.isBoss = true; t.bossHp = 100; }
+        else if (!isBoss) t.isBoss = false;
+        sortSchedule();
+      }
+      showToast('Görev güncellendi.');
+    }
+    saveState();
+    document.getElementById('taskSheetModal').classList.remove('open');
     renderAll({ allowDropAnimation: false });
+  });
+  document.getElementById('ts-focus-btn').addEventListener('click', () => {
+    const id = store.editingTaskId;
+    document.getElementById('taskSheetModal').classList.remove('open');
+    openFocusModeModal(id);
+  });
+  document.getElementById('ts-delete-btn').addEventListener('click', () => {
+    const id = store.editingTaskId;
+    document.getElementById('taskSheetModal').classList.remove('open');
+    if (id) import('./flow.js?v=16').then(m => m.deleteTaskById(id));
   });
 
   document.getElementById('autoShiftBtn').addEventListener('click', autoShiftDelays);
@@ -331,11 +452,11 @@ function initEvents() {
     renderFlowSection();
   });
 
+  // Jarvis
   document.querySelectorAll('.ai-chip[data-prompt]').forEach(chip => {
     chip.addEventListener('click', () => askGemini(chip.dataset.prompt));
   });
   document.getElementById('startCalibrationBtn').addEventListener('click', startCalibrationWizard);
-  document.getElementById('chipCalibrate').addEventListener('click', startCalibrationWizard);
   document.getElementById('askGeminiBtn').addEventListener('click', () => askGemini());
   document.getElementById('clearChatBtn').addEventListener('click', () => {
     s().chatHistory = [];
@@ -373,7 +494,7 @@ function initEvents() {
     store.micRec = new SR();
     store.micRec.lang = 'tr-TR';
     store.micRec.interimResults = true;
-    store.micRec.onstart = () => { store.isRecording = true; btn.classList.add('active-glow'); showToast('🎙️ Dinliyorum...'); };
+    store.micRec.onstart = () => { store.isRecording = true; btn.classList.add('active-glow'); showToast('Dinliyorum...'); };
     store.micRec.onresult = (ev) => {
       let t = '';
       for (let i = 0; i < ev.results.length; i++) t += ev.results[i][0].transcript;
@@ -383,20 +504,22 @@ function initEvents() {
     store.micRec.start();
   });
 
+  // Analytics & Store
   ['in-weight', 'in-cal-in', 'in-cal-out'].forEach(id => {
     document.getElementById(id).addEventListener('change', () => {
       s().inputs.w = document.getElementById('in-weight').value;
       s().inputs.in = document.getElementById('in-cal-in').value;
       s().inputs.out = document.getElementById('in-cal-out').value;
       saveState();
-      showToast('📊 Fiziksel veri güncellendi.');
+      renderAnalytics();
+      showToast('Sağlık kaydı güncellendi.');
     });
   });
   document.getElementById('exportIcsBtn').addEventListener('click', exportICS);
 
   document.getElementById('buyFreezeCard').addEventListener('click', () => {
     const price = adjustedPrice(100);
-    if (s().stats.coin < price) return showToast(`❌ ${price} DP gerekiyor.`);
+    if (s().stats.coin < price) return showToast(`${price} DP gerekiyor.`);
     showConfirm({
       title: 'Seri Dondurucu Al',
       bodyHtml: `<b>${price} DP</b> karşılığında 1 adet Seri Dondurucu Kalkanı almak istiyor musun?`,
@@ -411,7 +534,6 @@ function initEvents() {
     });
   });
 
-  document.getElementById('addCustomRewardBtn').addEventListener('click', () => document.getElementById('rewardModal').classList.add('open'));
   document.getElementById('closeRewardModalBtn').addEventListener('click', () => document.getElementById('rewardModal').classList.remove('open'));
   document.getElementById('saveRewardBtn').addEventListener('click', () => {
     const name = document.getElementById('rw-name').value.trim();
@@ -423,14 +545,42 @@ function initEvents() {
     document.getElementById('rewardModal').classList.remove('open');
     saveState();
     renderStore();
-    showToast('🎁 Yeni ödül mağazaya eklendi.');
+    showToast('Yeni ödül mağazaya eklendi.');
+  });
+
+  // Onboarding
+  document.getElementById('onboardingSkipBtn').addEventListener('click', () => {
+    s().onboardingDone = true;
+    saveState();
+    document.getElementById('onboardingModal').classList.remove('open');
+  });
+  document.getElementById('onboardingNextBtn').addEventListener('click', () => {
+    if (store.onboardingStep === 0) {
+      s().userProfile.name = document.getElementById('ob-name')?.value.trim() || s().userProfile.name;
+      s().userProfile.goal = document.getElementById('ob-goal')?.value.trim() || s().userProfile.goal;
+    } else if (store.onboardingStep === 1) {
+      s().userProfile.wake = document.getElementById('ob-wake')?.value || '07:30';
+      s().userProfile.sleep = document.getElementById('ob-sleep')?.value || '23:30';
+    } else if (store.onboardingStep === 2) {
+      const k = document.getElementById('ob-apikey')?.value.trim();
+      if (k) s().geminiKey = k;
+    } else {
+      s().onboardingDone = true;
+      saveState();
+      document.getElementById('onboardingModal').classList.remove('open');
+      renderAll({ allowDropAnimation: false });
+      return;
+    }
+    store.onboardingStep++;
+    saveState();
+    renderOnboardingStep();
   });
 
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
       if (store.pomoTimer.running) tickPomodoro();
       updateClockAndAdaptiveMode();
-      updateKronosTimeline();
+      ForestEngine.startLoop();
     }
   });
 }
@@ -448,16 +598,18 @@ function bootstrap() {
     onSwitchFocus: () => switchTab('focus')
   });
 
+  initBottomSheets();
   registerServiceWorker();
   initEvents();
   checkDayRollover();
   updateClockAndAdaptiveMode();
   renderAll({ allowDropAnimation: false });
+  maybeOpenOnboarding();
 
   setInterval(updateClockAndAdaptiveMode, 15000);
   setInterval(() => {
     ForestEngine.updateEcosystem();
-    updateKronosTimeline();
+    if (store.currentTab === 'plan') renderFlowSection();
   }, 60000);
 }
 

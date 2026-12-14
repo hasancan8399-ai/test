@@ -1,9 +1,10 @@
 import {
   store, PREMIUM_BGS, BIOMES, DEFAULT_MODEL, VoiceVault, esc, todayISO, saveState
-} from './state.js';
-import { SoundEngine } from './audio.js';
-import { getNeuroMultiplier, getMarketPriceFactor, adjustedPrice } from './economy.js';
-import { FXEngine, ForestEngine } from './forest.js';
+} from './state.js?v=16';
+import { SoundEngine } from './audio.js?v=16';
+import { getMarketPriceFactor, adjustedPrice } from './economy.js?v=16';
+import { FXEngine, ForestEngine } from './forest.js?v=16';
+import { ICONS } from './icons.js?v=16';
 
 let renderCallback = null;
 export function setUIRenderCallback(fn) {
@@ -14,21 +15,40 @@ function triggerRender(opts = { allowDropAnimation: false }) {
   if (renderCallback) renderCallback(opts);
 }
 
-export function showToast(msg) {
+/** Tekli Dynamic Island hap bildirimi (isteğe bağlı Geri Al / İzle butonuyla). */
+export function showToast(msg, { actionLabel = null, onAction = null, duration = 3400 } = {}) {
   const stack = document.getElementById('toastStack');
   if (!stack) return;
-  while (stack.children.length >= 2) {
-    stack.firstElementChild.remove();
+  if (store.toastTimer) clearTimeout(store.toastTimer);
+  stack.innerHTML = '';
+
+  const pill = document.createElement('div');
+  pill.className = 'toast-pill';
+  const span = document.createElement('span');
+  span.textContent = msg;
+  pill.appendChild(span);
+
+  if (actionLabel && typeof onAction === 'function') {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-action-btn';
+    btn.textContent = actionLabel;
+    btn.addEventListener('click', () => {
+      if (store.toastTimer) clearTimeout(store.toastTimer);
+      stack.innerHTML = '';
+      onAction();
+    });
+    pill.appendChild(btn);
   }
-  const el = document.createElement('div');
-  el.className = 'toast-item';
-  el.textContent = msg;
-  stack.appendChild(el);
-  setTimeout(() => {
-    el.style.opacity = '0';
-    el.style.transition = 'opacity 0.25s';
-    setTimeout(() => el.remove(), 260);
-  }, 3400);
+
+  stack.appendChild(pill);
+  store.toastTimer = setTimeout(() => {
+    pill.style.opacity = '0';
+    pill.style.transition = 'opacity 0.22s ease';
+    setTimeout(() => {
+      if (pill.parentElement === stack) stack.innerHTML = '';
+    }, 230);
+  }, duration);
 }
 
 export function spawnDpFloat(x, y, text, color = '#FFD60A') {
@@ -73,30 +93,65 @@ export function sendNotification(title, body) {
   }
 }
 
+/** Bottom sheet backdrop-click & swipe-down close controller. */
+export function initBottomSheets() {
+  document.querySelectorAll('.modal-backdrop').forEach(backdrop => {
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) backdrop.classList.remove('open');
+    });
+    const grabber = backdrop.querySelector('.sheet-grabber');
+    if (grabber) {
+      let startY = 0;
+      grabber.addEventListener('touchstart', (e) => {
+        startY = e.touches[0].clientY;
+      }, { passive: true });
+      grabber.addEventListener('touchend', (e) => {
+        if (e.changedTouches[0].clientY - startY > 45) backdrop.classList.remove('open');
+      }, { passive: true });
+    }
+  });
+}
+
 export function applyTheme() {
   const s = store.state;
   const body = document.body;
   const meta = document.getElementById('themeColorMeta');
   if (s.theme === 'light') {
     body.classList.add('light-mode');
-    if (meta) meta.setAttribute('content', '#F2F3F8');
-    document.getElementById('themeBtn').textContent = '🌙';
+    if (meta) meta.setAttribute('content', '#F2F4F9');
     body.style.backgroundImage = 'var(--bg-gradient)';
   } else {
     body.classList.remove('light-mode');
     if (meta) meta.setAttribute('content', '#05060b');
-    document.getElementById('themeBtn').textContent = '☀️';
     const un = PREMIUM_BGS.filter(b => s.unlockedItems.includes(b.id));
     body.style.backgroundImage = (un[s.bgIndex % Math.max(1, un.length)] || PREMIUM_BGS[0]).css;
   }
-  document.getElementById('soundToggleBtn').textContent = s.soundEnabled ? '🔊' : '🔇';
-  document.getElementById('mainTitle').textContent = s.userProfile.name
-    ? `LIFE CENTER AI · ${s.userProfile.name.toUpperCase()}`
-    : 'LIFE CENTER AI';
-  document.getElementById('activeModelLabel').textContent = s.geminiModel || DEFAULT_MODEL;
+
+  const h = new Date().getHours();
+  const greet = h >= 5 && h < 11 ? 'Günaydın' : h >= 11 && h < 18 ? 'İyi günler' : h >= 18 && h < 22 ? 'İyi akşamlar' : 'İyi geceler';
+  const namePart = s.userProfile.name ? `, ${s.userProfile.name}` : '';
+  const titleEl = document.getElementById('mainTitle');
+  if (titleEl) titleEl.textContent = `${greet}${namePart}`;
+
+  const dpPill = document.getElementById('headerDpPill');
+  if (dpPill) dpPill.textContent = `${s.stats.coin} DP`;
+  const streakPill = document.getElementById('headerStreakPill');
+  if (streakPill) streakPill.textContent = `🔥 ${s.stats.days} gün`;
+
+  const sideDp = document.getElementById('sidebarDp');
+  if (sideDp) sideDp.textContent = `${s.stats.coin} DP`;
+  const sideStreak = document.getElementById('sidebarStreak');
+  if (sideStreak) sideStreak.textContent = `🔥 ${s.stats.days} gün`;
+
+  const themeToggle = document.getElementById('set-theme-toggle');
+  if (themeToggle) themeToggle.checked = s.theme === 'light';
+  const soundToggle = document.getElementById('set-sound-toggle');
+  if (soundToggle) soundToggle.checked = !!s.soundEnabled;
+
+  if (ForestEngine.ctx) ForestEngine.draw();
 }
 
-/* ANALYTICS: STOCK CHART + HEATMAP */
+/* ANALYTICS: STOCK CHART + ROLLING 24-WEEK FULL-WIDTH HEATMAP */
 export function renderStockChart() {
   const s = store.state;
   const svg = document.getElementById('stockChartSvg');
@@ -107,12 +162,16 @@ export function renderStockChart() {
   const cur = hist[hist.length - 1];
   const mkt = getMarketPriceFactor();
 
-  document.getElementById('stockTickerLabel').textContent = `LIFEOS · ${(s.userProfile.name || 'HASANCAN').toUpperCase()} ENDEKSİ`;
+  const owner = s.userProfile.name ? s.userProfile.name.toUpperCase() : 'DİSİPLİN';
+  document.getElementById('stockTickerLabel').textContent = `LIFEOS · ${owner} ENDEKSİ`;
   document.getElementById('stockPriceVal').innerHTML = `${cur.close.toFixed(2)} <span style="font-size:0.8rem;color:var(--text-muted);">PTS</span>`;
   const deltaEl = document.getElementById('stockDeltaBadge');
   deltaEl.className = `stock-delta ${mkt.isBull ? 'bull' : 'bear'}`;
   deltaEl.textContent = `${mkt.pctChange >= 0 ? '+' : ''}${mkt.pctChange.toFixed(1)}% ${mkt.isBull ? 'Boğa' : 'Ayı'}`;
-  document.getElementById('marketImpactBadge').textContent = `Mağaza: ${mkt.label}`;
+
+  const impactEl = document.getElementById('marketImpactBadge');
+  impactEl.textContent = `Mağaza: ${mkt.label}`;
+  impactEl.style.color = mkt.color;
 
   const minV = Math.min(...hist.map(h => h.low)) - 3;
   const maxV = Math.max(...hist.map(h => h.high)) + 3;
@@ -151,16 +210,34 @@ export function renderAnalytics() {
   renderStockChart();
 
   const grid = document.getElementById('heatmapGrid');
+  const monthsRow = document.getElementById('heatmapMonths');
   if (grid) {
     grid.innerHTML = '';
     const today = new Date();
     const todayStr = todayISO(today);
-    const startD = new Date(s.firstUseDate + 'T00:00:00');
-    const endD = new Date(today.getFullYear(), 11, 31);
-    const tooltip = document.getElementById('heatmapTooltip');
-    document.getElementById('heatmapStartLabel').textContent = `${s.firstUseDate} → ${today.getFullYear()}-12-31`;
+    // Align end to upcoming Sunday so 24 columns x 7 rows = 168 days fit symmetrically
+    const dayOfWeek = (today.getDay() + 6) % 7; // Mon=0..Sun=6
+    const endD = new Date(today);
+    endD.setDate(today.getDate() + (6 - dayOfWeek));
+    const startD = new Date(endD);
+    startD.setDate(endD.getDate() - 167);
 
-    for (let d = new Date(startD); d <= endD; d.setDate(d.getDate() + 1)) {
+    const tooltip = document.getElementById('heatmapTooltip');
+    document.getElementById('heatmapStartLabel').textContent = `${todayISO(startD)} → ${todayStr}`;
+
+    if (monthsRow) {
+      const mLabels = [];
+      for (let w = 0; w < 24; w += 4) {
+        const md = new Date(startD);
+        md.setDate(startD.getDate() + w * 7);
+        mLabels.push(md.toLocaleDateString('tr-TR', { month: 'short' }));
+      }
+      monthsRow.innerHTML = mLabels.map(l => `<span>${esc(l)}</span>`).join('');
+    }
+
+    for (let i = 0; i < 168; i++) {
+      const d = new Date(startD);
+      d.setDate(startD.getDate() + i);
       const iso = todayISO(d);
       const isFuture = iso > todayStr;
       const rec = s.dailyLogMap[iso];
@@ -177,7 +254,7 @@ export function renderAnalytics() {
       cell.addEventListener('click', () => {
         tooltip.textContent = isFuture
           ? `${iso} · Gelecek gün`
-          : `${iso} · %${pct}${rec ? ` (🍎${rec.pomo} 💧${rec.water})` : ''}`;
+          : `${iso} · %${pct}${rec ? ` (Odak ${rec.pomo} · Su ${rec.water})` : ''}`;
       });
       grid.appendChild(cell);
     }
@@ -202,7 +279,12 @@ export function renderAnalytics() {
       const worst = Object.entries(byH).sort((a, b) => b[1] - a[1])[0];
       insights.push(`⏱️ <b>Erteleme Penceresi:</b> En sık gecikme <b>${String(worst[0]).padStart(2, '0')}:00</b> civarında (${worst[1]} kez).`);
     }
-    insights.push(`💎 <b>Dopamin Ekonomisi:</b> Toplam <b>${s.stats.totalDpEarned} DP</b> kazanıldı, <b>${s.stats.totalDpSpent} DP</b> harcandı · Devrilen Boss: <b>${s.stats.bossesDefeated || 0}</b>.`);
+    const calInNum = Number(s.inputs.in) || 0;
+    const calOutNum = Number(s.inputs.out) || 0;
+    if (calInNum > 0 || calOutNum > 0) {
+      insights.push(`🔥 <b>Bugünkü Kalori Dengesi:</b> Alınan ${calInNum} kcal · Yakılan ${calOutNum} kcal · Net <b>${calInNum - calOutNum} kcal</b>.`);
+    }
+    insights.push(`💎 <b>Ödül Özeti:</b> Toplam <b>${s.stats.totalDpEarned} DP</b> kazanıldı, <b>${s.stats.totalDpSpent} DP</b> harcandı · Devrilen Boss: <b>${s.stats.bossesDefeated || 0}</b>.`);
     corrBox.innerHTML = insights.map(i => `<div class="insight-item">${i}</div>`).join('');
   }
 
@@ -219,7 +301,7 @@ export function renderAnalytics() {
     if (!s.history.length) {
       tbl.innerHTML = '<tr><td style="color:var(--text-muted);text-align:center;">Henüz geçmiş gün kaydı yok.</td></tr>';
     } else {
-      tbl.innerHTML = `<thead><tr><th>Tarih</th><th>Skor</th><th>Kg</th><th>Kalori</th><th>🍎</th></tr></thead><tbody>` +
+      tbl.innerHTML = `<thead><tr><th>Tarih</th><th>Skor</th><th>Kg</th><th>Kalori</th><th>Odak</th></tr></thead><tbody>` +
         s.history.slice(0, 20).map(h => `<tr><td>${esc(h.date)}</td><td>%${esc(h.pct ?? '-')}</td><td>${esc(h.weight)}</td><td>${esc(h.calIn)}/${esc(h.calOut)}</td><td>${esc(h.pomo)}</td></tr>`).join('') +
         `</tbody>`;
     }
@@ -231,7 +313,6 @@ export function celebratePurchase(icon, title, subtitle) {
   SoundEngine.play('purchase');
   burstConfetti(window.innerWidth / 2, window.innerHeight * 0.42);
   setTimeout(() => burstConfetti(window.innerWidth * 0.3, window.innerHeight * 0.35), 220);
-  setTimeout(() => burstConfetti(window.innerWidth * 0.7, window.innerHeight * 0.35), 340);
 
   const code = 'LIFE-' + Math.random().toString(36).slice(2, 7).toUpperCase();
   document.getElementById('ticketIcon').textContent = icon;
@@ -244,9 +325,9 @@ export function celebratePurchase(icon, title, subtitle) {
 
 export function buyReward(rw, price) {
   const s = store.state;
-  if (s.stats.coin < price) return showToast(`❌ Yetersiz bakiye! ${price} DP gerekiyor.`);
+  if (s.stats.coin < price) return showToast(`Yetersiz bakiye: ${price} DP gerekiyor.`);
   showConfirm({
-    title: 'Dopamin Ödülü Satın Al',
+    title: 'Ödül Satın Al',
     bodyHtml: `<b>${esc(rw.name)}</b> iznini <b>${price} DP</b> karşılığında açmak istiyor musun?`,
     okText: 'Satın Al & Aç',
     onOk: () => {
@@ -268,19 +349,20 @@ export function renderStore() {
   document.getElementById('stat-pomo-streak').textContent = s.stats.pomoStreak;
   document.getElementById('stat-freeze').textContent = s.stats.freeze;
 
-  const neuro = getNeuroMultiplier();
   const mkt = getMarketPriceFactor();
-  const nb = document.getElementById('neuroMultiplierBadge');
-  nb.textContent = `${neuro.label} · ${mkt.label}`;
-  nb.style.color = neuro.color;
+  const nb = document.getElementById('marketStoreBadge');
+  if (nb) {
+    nb.textContent = mkt.label;
+    nb.style.color = mkt.color;
+  }
 
   document.getElementById('freezePriceLabel').textContent = `${adjustedPrice(100)} DP`;
 
   const cHost = document.getElementById('activeCouponsHost');
   const todayCoupons = (s.activeCoupons || []).filter(c => c.date === todayISO());
   if (todayCoupons.length) {
-    cHost.innerHTML = `<div class="section-label"><span>🎟️ BUGÜNKÜ AKTİF İZİN KUPONLARIN</span></div><div class="glass-card" style="display:flex;flex-direction:column;gap:8px;">` +
-      todayCoupons.map(c => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:12px;background:rgba(255,214,10,0.1);border:1px dashed rgba(255,214,10,0.45);font-size:0.84rem;font-weight:700;"><span>${esc(c.icon)} ${esc(c.name)}</span><span style="color:var(--gold);font-family:monospace;">${esc(c.code)}</span></div>`).join('') +
+    cHost.innerHTML = `<div class="section-label"><span>🎟️ BUGÜNKÜ AKTİF KUPONLARIN</span></div><div class="glass-card" style="display:flex;flex-direction:column;gap:8px;">` +
+      todayCoupons.map(c => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:12px;background:rgba(255,214,10,0.1);border:1px dashed rgba(255,214,10,0.45);font-size:0.84rem;font-weight:700;"><span>${esc(c.icon)} ${esc(c.name)}</span><span style="color:var(--gold-ink);font-family:monospace;">${esc(c.code)}</span></div>`).join('') +
       `</div>`;
   } else {
     cHost.innerHTML = '';
@@ -293,7 +375,7 @@ export function renderStore() {
     const card = document.createElement('div');
     card.className = 'store-item';
     card.innerHTML = `
-      ${!rw.builtIn ? `<button class="del-btn" style="position:absolute;top:4px;right:4px;font-size:1rem;">×</button>` : ''}
+      ${!rw.builtIn ? `<button type="button" class="del-btn" aria-label="Ödülü sil" style="position:absolute;top:6px;right:6px;width:30px;height:30px;border:none;background:transparent;color:var(--danger-ink);font-size:1.1rem;cursor:pointer;">×</button>` : ''}
       <div style="font-size:1.55rem;">${esc(rw.icon || '🎁')}</div>
       <div style="font-weight:700;font-size:0.84rem;">${esc(rw.name)}</div>
       <div class="store-price">${dynPrice} DP ${dynPrice !== rw.price ? `<span style="text-decoration:line-through;opacity:0.55;font-size:0.68rem;">${rw.price}</span>` : ''}</div>
@@ -310,22 +392,40 @@ export function renderStore() {
     rGrid.appendChild(card);
   });
 
+  // Always add a dashed "+ Yeni Ödül" card so 2-column grid stays balanced
+  const addCard = document.createElement('button');
+  addCard.type = 'button';
+  addCard.className = 'store-item dashed';
+  addCard.innerHTML = `${ICONS.plus(22)}<span style="font-size:0.82rem;font-weight:700;">Özel Ödül Ekle</span>`;
+  addCard.addEventListener('click', () => document.getElementById('rewardModal').classList.add('open'));
+  rGrid.appendChild(addCard);
+
   const uGrid = document.getElementById('unlockablesGrid');
   uGrid.innerHTML = '';
   const allUn = [
     ...BIOMES.map(b => ({ ...b, kind: 'biome' })),
-    ...PREMIUM_BGS.filter(b => b.cost > 0).map(b => ({ id: b.id, name: b.name, icon: '🎨', cost: b.cost, kind: 'bg' }))
+    ...PREMIUM_BGS.filter(b => b.cost > 0).map(b => ({ id: b.id, name: b.name, swatch: b.swatch, cost: b.cost, kind: 'bg' }))
   ];
   allUn.forEach(item => {
     const unlocked = s.unlockedItems.includes(item.id);
-    const active = item.kind === 'biome' && s.activeBiome === item.id;
+    const activeBiome = item.kind === 'biome' && s.activeBiome === item.id;
+    const unBgs = PREMIUM_BGS.filter(b => s.unlockedItems.includes(b.id));
+    const activeBgObj = unBgs[s.bgIndex % Math.max(1, unBgs.length)];
+    const activeBg = item.kind === 'bg' && s.theme === 'dark' && activeBgObj?.id === item.id;
+    const isActive = activeBiome || activeBg;
+
     const card = document.createElement('div');
     card.className = 'store-item';
-    if (active) card.style.borderColor = 'var(--success)';
+    if (isActive) card.style.borderColor = 'var(--success)';
+
+    const visual = item.kind === 'bg'
+      ? `<div class="theme-swatch" style="background:${item.swatch};"></div>`
+      : `<div class="theme-swatch" style="background:${item.swatch};display:flex;align-items:center;justify-content:center;font-size:1.25rem;">${esc(item.icon)}</div>`;
+
     card.innerHTML = `
-      <div style="font-size:1.4rem;">${esc(item.icon)}</div>
+      ${visual}
       <div style="font-weight:700;font-size:0.82rem;">${esc(item.name)}</div>
-      <div class="store-price" style="${unlocked ? 'color:var(--success);' : ''}">${active ? 'Aktif ✓' : unlocked ? 'Açıldı · Kullan' : `${item.cost} DP`}</div>
+      <div class="store-price ${unlocked ? 'unlocked' : ''}">${isActive ? 'Aktif ✓' : unlocked ? 'Açıldı · Kullan' : `${item.cost} DP`}</div>
     `;
     card.addEventListener('click', () => {
       if (unlocked) {
@@ -334,7 +434,7 @@ export function renderStore() {
           saveState();
           ForestEngine.updateEcosystem();
           renderStore();
-          showToast(`🌿 ${item.name} aktif!`);
+          showToast(`${item.name} biyomu aktif!`);
         } else {
           const idx = PREMIUM_BGS.filter(b => s.unlockedItems.includes(b.id)).findIndex(b => b.id === item.id);
           if (idx !== -1) {
@@ -342,12 +442,13 @@ export function renderStore() {
             s.bgIndex = idx;
             saveState();
             applyTheme();
-            showToast(`🎨 ${item.name} uygulandı!`);
+            renderStore();
+            showToast(`${item.name} teması uygulandı!`);
           }
         }
         return;
       }
-      if (s.stats.coin < item.cost) return showToast(`❌ Yetersiz bakiye (${item.cost} DP gerekli).`);
+      if (s.stats.coin < item.cost) return showToast(`Yetersiz bakiye (${item.cost} DP gerekli).`);
       showConfirm({
         title: 'Kilit Aç',
         bodyHtml: `<b>${esc(item.name)}</b> kilidini <b>${item.cost} DP</b> ile açmak istiyor musun?`,
@@ -358,7 +459,7 @@ export function renderStore() {
           if (item.kind === 'biome') s.activeBiome = item.id;
           saveState();
           triggerRender({ allowDropAnimation: false });
-          celebratePurchase(item.icon, item.name, `${item.cost} DP ile kalıcı olarak açıldı!`);
+          celebratePurchase(item.icon || '✨', item.name, `${item.cost} DP ile kalıcı olarak açıldı!`);
         }
       });
     });
@@ -396,13 +497,13 @@ export async function toggleRecordCapsule() {
       await VoiceVault.saveBlob(blob);
       store.state.hasVoiceCapsule = true;
       saveState();
-      btn.textContent = '⏺️ Yeniden Kaydet (15sn)';
+      btn.textContent = 'Yeniden Kaydet (15sn)';
       st.textContent = '✅ Zaman kapsülü kaydedildi!';
       document.getElementById('playCapsuleBtn').style.display = 'inline-flex';
-      showToast('🎙️ Sesli zaman kapsülün güvenle saklandı!');
+      showToast('Sesli zaman kapsülün güvenle saklandı!');
     };
     store.mediaRecorder.start();
-    btn.textContent = '⏹️ Kaydı Bitir';
+    btn.textContent = 'Kaydı Bitir';
     st.textContent = '🔴 Kaydediliyor... (Maks 15 sn)';
     setTimeout(() => {
       if (store.mediaRecorder && store.mediaRecorder.state === 'recording') store.mediaRecorder.stop();
@@ -419,16 +520,26 @@ export async function playVoiceCapsule() {
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
     audio.play().catch(() => showToast('Ses oynatılamadı.'));
-    showToast('🔊 Kendi sesin çalıyor...');
+    showToast('Kendi sesin çalıyor...');
   } catch (e) {
     showToast('Ses kapsülü okunamadı.');
   }
 }
 
-/* MODALS & EXPORTS */
+/* GROUPED SETTINGS & ONBOARDING */
 export function openSettingsModal() {
   const s = store.state;
   const p = s.userProfile;
+  document.getElementById('set-theme-toggle').checked = s.theme === 'light';
+  document.getElementById('set-sound-toggle').checked = !!s.soundEnabled;
+
+  const bgSel = document.getElementById('set-bg-select');
+  if (bgSel) {
+    const unlockedBgs = PREMIUM_BGS.filter(b => s.unlockedItems.includes(b.id));
+    bgSel.innerHTML = unlockedBgs.map((b, i) => `<option value="${i}">${esc(b.name)}</option>`).join('');
+    bgSel.value = String(s.bgIndex % Math.max(1, unlockedBgs.length));
+  }
+
   document.getElementById('set-name').value = p.name || '';
   document.getElementById('set-age').value = p.age || '';
   document.getElementById('set-height').value = p.height || '';
@@ -445,6 +556,59 @@ export function openSettingsModal() {
   document.getElementById('set-apikey').value = s.geminiKey || '';
   document.getElementById('set-model').value = s.geminiModel || DEFAULT_MODEL;
   document.getElementById('settingsModal').classList.add('open');
+}
+
+export function maybeOpenOnboarding() {
+  if (store.state.onboardingDone) return;
+  store.onboardingStep = 0;
+  renderOnboardingStep();
+  document.getElementById('onboardingModal')?.classList.add('open');
+}
+
+export function renderOnboardingStep() {
+  const host = document.getElementById('onboardingBody');
+  const stepLbl = document.getElementById('onboardingStepLabel');
+  const nextBtn = document.getElementById('onboardingNextBtn');
+  const skipBtn = document.getElementById('onboardingSkipBtn');
+  if (!host) return;
+  const p = store.state.userProfile;
+  const step = store.onboardingStep;
+  stepLbl.textContent = `Adım ${step + 1} / 4`;
+
+  if (step === 0) {
+    host.innerHTML = `
+      <h4 style="margin:0 0 6px 0;">Sana nasıl hitap edelim?</h4>
+      <p style="font-size:0.84rem;color:var(--text-muted);margin:0 0 12px 0;">LifeOS gününü senin ritmine göre kurar. İsmini ve ana hedefini yazabilirsin.</p>
+      <input type="text" id="ob-name" class="glass-input" style="width:100%;margin-bottom:10px;" placeholder="İsmin (Örn: Deniz)" value="${esc(p.name)}">
+      <input type="text" id="ob-goal" class="glass-input" style="width:100%;" placeholder="Ana hedefin (Örn: İstikrarlı odak)" value="${esc(p.goal)}">
+    `;
+    nextBtn.textContent = 'Devam Et';
+    skipBtn.style.display = 'inline-flex';
+  } else if (step === 1) {
+    host.innerHTML = `
+      <h4 style="margin:0 0 6px 0;">Günlük ritmin nasıl?</h4>
+      <p style="font-size:0.84rem;color:var(--text-muted);margin:0 0 12px 0;">Gölgelerin ve günlük planın bu saat aralığına göre hesaplanır.</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <label style="font-size:0.8rem;font-weight:700;">Uyanma<input type="time" id="ob-wake" class="glass-input" style="width:100%;margin-top:4px;" value="${esc(p.wake || '07:30')}"></label>
+        <label style="font-size:0.8rem;font-weight:700;">Uyuma<input type="time" id="ob-sleep" class="glass-input" style="width:100%;margin-top:4px;" value="${esc(p.sleep || '23:30')}"></label>
+      </div>
+    `;
+    nextBtn.textContent = 'Devam Et';
+  } else if (step === 2) {
+    host.innerHTML = `
+      <h4 style="margin:0 0 6px 0;">İsteğe bağlı: Jarvis API Anahtarı</h4>
+      <p style="font-size:0.84rem;color:var(--text-muted);margin:0 0 12px 0;">Gemini API anahtarı eklersen Jarvis senin için akıllı günlük planlar oluşturur. İstersen boş bırakıp daha sonra Ayarlar'dan ekleyebilirsin.</p>
+      <input type="password" id="ob-apikey" class="glass-input" style="width:100%;" placeholder="AIzaSy... (İsteğe bağlı)" value="${esc(store.state.geminiKey)}">
+    `;
+    nextBtn.textContent = 'Devam Et';
+  } else {
+    host.innerHTML = `
+      <h4 style="margin:0 0 6px 0;">Her şey hazır! 🌱</h4>
+      <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">Görevlerini tamamla, elmanı olgunlaştır ve ormanına tohumlar ek. Her adımın puan ve ödül getirsin.</p>
+    `;
+    nextBtn.textContent = 'Başlayalım';
+    skipBtn.style.display = 'none';
+  }
 }
 
 export function openCategoryModal(catId = null) {
@@ -484,7 +648,7 @@ export function exportJSON() {
   a.href = URL.createObjectURL(new Blob([JSON.stringify(store.state, null, 2)], { type: 'application/json' }));
   a.download = `lifeos-yedek-${todayISO()}.json`;
   a.click();
-  showToast('💾 JSON yedeği indirildi.');
+  showToast('JSON yedeği indirildi.');
 }
 
 export function exportICS() {
@@ -502,5 +666,5 @@ export function exportICS() {
   a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
   a.download = `lifeos-program-${todayISO()}.ics`;
   a.click();
-  showToast('📆 Takvim (.ics) indirildi.');
+  showToast('Takvim (.ics) indirildi.');
 }

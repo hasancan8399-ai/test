@@ -1,4 +1,4 @@
-import { store } from './state.js';
+import { store } from './state.js?v=16';
 
 /** Web Audio API ses efektleri ve dinamik ortam sesi motoru. */
 export const SoundEngine = {
