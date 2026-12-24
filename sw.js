@@ -1,59 +1,70 @@
-const CACHE_NAME = 'lifeos-v16-shell';
+const CACHE_NAME = 'morvia-v1-shell';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './manifest.json',
+  './manifest.webmanifest',
+  './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
-  './icons/icon-512.svg',
-  './css/tokens.css?v=16',
-  './css/layout.css?v=16',
-  './css/components.css?v=16',
-  './css/forest.css?v=16',
-  './js/app.js?v=16',
-  './js/state.js?v=16',
-  './js/audio.js?v=16',
-  './js/economy.js?v=16',
-  './js/forest.js?v=16',
-  './js/flow.js?v=16',
-  './js/jarvis.js?v=16',
-  './js/ui.js?v=16',
-  './js/icons.js?v=16'
+  './icons/apple-touch-icon.png',
+  './src/styles/tokens.css',
+  './src/styles/layout.css',
+  './src/styles/components.css',
+  './src/main.js',
+  './src/core/storage.js',
+  './src/core/state.js',
+  './src/core/intelligence.js',
+  './src/core/audio.js',
+  './src/i18n/index.js',
+  './src/i18n/en.js',
+  './src/i18n/tr.js',
+  './src/components/icons.js',
+  './src/components/horizon-canvas.js',
+  './src/components/onboarding.js',
+  './src/components/modals.js',
+  './src/views/now-view.js',
+  './src/views/day-view.js',
+  './src/views/horizon-view.js',
+  './src/views/pulse-view.js'
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(SHELL_ASSETS))
-      .catch(() => {})
-      .then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        SHELL_ASSETS.map((asset) =>
+          fetch(asset, { cache: 'no-cache' })
+            .then((res) => (res.ok ? cache.put(asset, res) : null))
+            .catch(() => null)
+        )
+      )
+    ).then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
-
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.hostname.includes('generativelanguage.googleapis.com')) return;
 
+  // Network-first with fresh cache fallback for smooth updates on GitHub Pages
   event.respondWith(
     fetch(req, { cache: 'no-cache' })
-      .then((networkRes) => {
-        if (networkRes && networkRes.status === 200) {
-          const copy = networkRes.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+      .then((res) => {
+        if (res && res.ok) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
         }
-        return networkRes;
+        return res;
       })
       .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
   );

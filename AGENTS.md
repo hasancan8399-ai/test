@@ -1,12 +1,11 @@
-# Proje Geliştirme Kuralları
+# Morvia Engineering Standards
 
-Bu talimatlar uygulamanın geliştirme süreci içindir; süreç ilerledikçe kurallar değişebilir.
+This repository hosts **Morvia** — a global-first, bilingual (English default + Turkish) personal life & action companion engineered for both **GitHub Pages** and **iOS App Store / Google Play (Capacitor)**.
 
-## Kalıcı Kurallar
+## Permanent Principles
 
-- **Dil:** Uygulama dili tamamen Türkçe olmalıdır (butonlar, onay pencereleri, Jarvis yanıtları, bildirimler).
-- **Veri ve Özellik Korunumu:** Hiçbir mevcut özellik veya `localStorage` veri alanı kullanıcı açıkça istemedikçe silinmemelidir.
-- **Hedef Cihazlar ve Yerleşim:** Hedef ana cihaz iPhone 16 Pro (402x874px, iOS Safari PWA, Dynamic Island ve alt safe-area) ve ikincil cihaz masaüstü tarayıcıdır. Hiçbir metin, kart veya buton üst üste binmemelidir.
-- **Yayın Ortamı:** Proje GitHub Pages (`https://hasancan8399-ai.github.io/test/`) üzerinden sorunsuz çalışmalıdır.
-- **Canlı Doğrulama:** Her görsel veya etkileşimli değişiklikten sonra dahili tarayıcı (Browser Agent) ile hem 402x874px hem 1440x900px boyutlarında canlı doğrulama yapılmalı, 0 konsol hatası olduğu doğrulanmalıdır.
-- **Planlama ve Onay:** Büyük değişikliklerden önce mutlaka Implementation Plan sunulmalı ve kullanıcı onayı alınmalıdır.
+- **Bilingual Parity (EN / TR):** Every user-facing string MUST live in `src/i18n/en.js` and `src/i18n/tr.js` with 100% 1:1 key parity. Zero hardcoded UI text.
+- **Accessibility & Touch Craft:** Never set `user-scalable=no`. Every primary mobile control must provide ≥44×44px touch targets, clear focus states, and WCAG AA+ contrast across Dark, Light, and OLED themes.
+- **Offline-First & Zero API-Key Wall:** Core planning, micro-step slicing, day recalibration, focus sessions, and coaching work immediately offline with zero required external keys. Optional cloud LLM keys are sent strictly via HTTP headers and never logged or committed.
+- **Dual-Target Shipping:** Maintain relative `./` paths for GitHub Pages (`https://hasancan8399-ai.github.io/test/`) and clean `dist/` output for Capacitor (`app.morvia.companion`).
+- **Zero-Defect QA Gate:** Run `python scripts/build.py` and verify live across Mobile (`390×844`) and Desktop (`1440×900`), Dark & Light, English & Turkish with 0 console errors, 0 404s, 0 overlaps, and 0 mojibake before finishing.

@@ -1,0 +1,146 @@
+/* MORVIA DESIGN SYSTEM — TOKENS */
+:root {
+  /* Typography */
+  --font-sans: 'SF Pro Display', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'SF Mono', ui-monospace, 'Cascadia Mono', Menlo, monospace;
+
+  --text-xs: 0.72rem;
+  --text-sm: 0.82rem;
+  --text-base: 0.94rem;
+  --text-lg: 1.12rem;
+  --text-xl: 1.42rem;
+  --text-2xl: 1.85rem;
+
+  /* Spacing Scale (4pt base) */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  /* Radii */
+  --r-xs: 8px;
+  --r-sm: 12px;
+  --r-md: 18px;
+  --r-lg: 24px;
+  --r-sheet: 28px;
+  --r-pill: 999px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+
+  /* Safe Areas */
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+
+  /* Brand & Pillar Palette (Dark Default) */
+  --bg: #080B14;
+  --bg-mesh: radial-gradient(ellipse 80% 50% at 15% -10%, rgba(124, 140, 255, 0.14), transparent 60%),
+             radial-gradient(ellipse 70% 45% at 90% 0%, rgba(245, 184, 110, 0.10), transparent 55%),
+             #080B14;
+  --surface: rgba(18, 23, 38, 0.78);
+  --surface-elevated: rgba(25, 31, 50, 0.90);
+  --surface-solid: #121726;
+  --surface-subtle: rgba(255, 255, 255, 0.05);
+  --surface-hover: rgba(255, 255, 255, 0.09);
+
+  --ink: #F5F7FF;
+  --ink-secondary: #B4BDD6;
+  --ink-muted: #8490B0;
+
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.11);
+
+  --accent: #7C8CFF;
+  --accent-strong: #6375FF;
+  --accent-soft: rgba(124, 140, 255, 0.16);
+  --accent-ink: #A5B1FF;
+
+  --warm: #F5B86E;
+  --warm-soft: rgba(245, 184, 110, 0.15);
+  --warm-ink: #F8CE95;
+
+  --mint: #4ED9AC;
+  --mint-soft: rgba(78, 217, 172, 0.15);
+  --mint-ink: #6FE6C0;
+
+  --rose: #F27C8D;
+  --rose-soft: rgba(242, 124, 141, 0.15);
+  --rose-ink: #F79EAA;
+
+  --pillar-work: #7C8CFF;
+  --pillar-vitality: #4ED9AC;
+  --pillar-growth: #F5B86E;
+  --pillar-life: #C08CFF;
+
+  --nav-bg: rgba(11, 15, 26, 0.88);
+  --shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.24);
+  --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.36);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.56);
+  --backdrop: blur(22px) saturate(150%);
+}
+
+[data-theme="oled"] {
+  --bg: #000000;
+  --bg-mesh: #000000;
+  --surface: rgba(14, 16, 22, 0.94);
+  --surface-elevated: rgba(22, 25, 34, 0.96);
+  --surface-solid: #0D0F16;
+  --surface-subtle: rgba(255, 255, 255, 0.06);
+  --surface-hover: rgba(255, 255, 255, 0.11);
+  --border: rgba(255, 255, 255, 0.11);
+  --nav-bg: rgba(6, 7, 10, 0.95);
+}
+
+[data-theme="light"] {
+  --bg: #F4F5F9;
+  --bg-mesh: radial-gradient(ellipse 80% 50% at 15% -10%, rgba(91, 107, 240, 0.10), transparent 58%),
+             radial-gradient(ellipse 70% 45% at 90% 0%, rgba(217, 138, 43, 0.10), transparent 55%),
+             #F4F5F9;
+  --surface: rgba(255, 255, 255, 0.90);
+  --surface-elevated: #FFFFFF;
+  --surface-solid: #FFFFFF;
+  --surface-subtle: rgba(15, 23, 42, 0.045);
+  --surface-hover: rgba(15, 23, 42, 0.08);
+
+  --ink: #0F172A;
+  --ink-secondary: #3E4860;
+  --ink-muted: #606B85;
+
+  --border: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.17);
+  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+
+  --accent: #4A5BF0;
+  --accent-strong: #3948DC;
+  --accent-soft: rgba(74, 91, 240, 0.11);
+  --accent-ink: #3443C4;
+
+  --warm: #C97A1E;
+  --warm-soft: rgba(201, 122, 30, 0.12);
+  --warm-ink: #9A580A;
+
+  --mint: #0F8A66;
+  --mint-soft: rgba(15, 138, 102, 0.12);
+  --mint-ink: #0A6B4E;
+
+  --rose: #C83E56;
+  --rose-soft: rgba(200, 62, 86, 0.11);
+  --rose-ink: #A32A40;
+
+  --pillar-work: #4A5BF0;
+  --pillar-vitality: #0F8A66;
+  --pillar-growth: #C97A1E;
+  --pillar-life: #7E47CC;
+
+  --nav-bg: rgba(255, 255, 255, 0.92);
+  --shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 12px 30px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 24px 54px rgba(15, 23, 42, 0.16);
+}

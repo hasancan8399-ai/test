@@ -1,0 +1,27 @@
+{
+  "name": "morvia-companion",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Morvia — Calm, bilingual daily life planning, cycle-breaking, and compounding action companion.",
+  "type": "module",
+  "scripts": {
+    "build": "python scripts/build.py",
+    "check": "tsc --noEmit",
+    "preview": "python -m http.server 8765 --directory dist",
+    "cap:sync": "npm run build && cap sync",
+    "cap:ios": "npm run build && cap sync ios && cap open ios",
+    "cap:android": "npm run build && cap sync android && cap open android"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.1.0",
+    "@capacitor/haptics": "^6.0.1",
+    "@capacitor/local-notifications": "^6.0.0",
+    "@capacitor/status-bar": "^6.0.1"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.1.0",
+    "@capacitor/cli": "^6.1.0",
+    "@capacitor/ios": "^6.1.0",
+    "typescript": "^5.6.0"
+  }
+}
