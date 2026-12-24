@@ -1,7 +1,11 @@
 import {
+  activateShieldDay,
+  alignBlocksToPeakEnergy,
+  applyFreshStartReset,
   buildSampleState,
   checkDayRollover,
   esc,
+  getGreetingKey,
   getRollingMomentum,
   getTodayBlocks,
   nowMins,
@@ -10,23 +14,31 @@ import {
   uid
 } from './core/state.js';
 import { designRealisticDay, parseNaturalInput, recalibrateRemainingDay, sliceIntoMicroSteps } from './core/intelligence.js';
+import { socialAdapter } from './core/adapters/social-adapter.js';
 import { audio } from './core/audio.js';
-import { getLang, setLang, t, formatClock } from './i18n/index.js';
+import { initLiquidGlassOptics, spawnKineticWave } from './core/kinetics.js';
+import { getLang, setLang, syncDocumentMeta, t, formatClock } from './i18n/index.js';
 import { ICONS } from './components/icons.js';
-import { redrawHorizonOnce, stopHorizonCanvas } from './components/horizon-canvas.js';
+import { redrawHorizonOnce, stopHorizonCanvas, triggerHorizonPulse } from './components/horizon-canvas.js';
+import { stopConstellationCanvas } from './components/constellation-canvas.js';
 import { renderOnboarding } from './components/onboarding.js';
 import { renderNowView } from './views/now-view.js';
 import { renderDayView } from './views/day-view.js';
 import { renderHorizonView } from './views/horizon-view.js';
+import { renderCircleView } from './views/circle-view.js';
 import { renderPulseView } from './views/pulse-view.js';
 import {
   closeSheet,
   openBlockSheet,
+  openBrainDumpSheet,
+  openCommandPalette,
   openFocusSheet,
+  openFutureCardSheet,
   openGuideSheet,
   openPillarSheet,
   openRescueSheet,
   openSettingsSheet,
+  openShutdownSheet,
   showToast
 } from './components/modals.js';
 
@@ -43,11 +55,7 @@ function applyTheme(theme) {
 }
 
 function getGreeting() {
-  const h = new Date().getHours();
-  if (h < 12) return t('greetMorning');
-  if (h < 17) return t('greetAfternoon');
-  if (h < 22) return t('greetEvening');
-  return t('greetNight');
+  return t(getGreetingKey(nowMins()));
 }
 
 function formatTodayDate() {
@@ -58,7 +66,10 @@ function formatTodayDate() {
 const callbacks = {
   onChange: () => renderAll(),
   switchTab: (tab) => {
-    if (!['now', 'day', 'horizon', 'pulse'].includes(tab)) return;
+    const order = ['now', 'day', 'horizon', 'circle', 'pulse'];
+    const idx = order.indexOf(tab);
+    if (idx === -1) return;
+    if (runtime.activeTab !== tab) audio.tabSwitch(idx);
     runtime.activeTab = tab;
     renderAll();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -66,6 +77,19 @@ const callbacks = {
   setTheme: (theme) => {
     applyTheme(theme);
     renderChrome();
+  },
+  cycleTheme: () => {
+    const order = ['dark', 'light', 'oled'];
+    const cur = order.indexOf(runtime.state.preferences.theme);
+    applyTheme(order[(cur + 1) % order.length]);
+    renderAll();
+  },
+  toggleLang: () => {
+    const next = getLang() === 'en' ? 'tr' : 'en';
+    runtime.state.preferences.lang = next;
+    setLang(next);
+    persist();
+    renderAll();
   },
   loadSample: () => {
     const curTheme = runtime.state.preferences.theme;
@@ -78,7 +102,7 @@ const callbacks = {
     renderAll();
     showToast(t('obSampleLoaded'));
   },
-  toggleBlock: (blockId) => {
+  toggleBlock: (blockId, evt = null) => {
     const b = runtime.state.blocks.find(x => x.id === blockId);
     if (!b) return;
     b.completed = !b.completed;
@@ -93,9 +117,11 @@ const callbacks = {
           pil.totalCompletedMins = (pil.totalCompletedMins || 0) + (b.durationMins || 30);
         }
       }
-      audio.chime('complete');
+      audio.milestone('complete');
+      spawnKineticWave(evt?.clientX, evt?.clientY, 'mint');
+      triggerHorizonPulse();
       const openLeft = getTodayBlocks().filter(x => !x.completed).length;
-      showToast(openLeft === 0 ? t('allDoneToast') : t('blockCompletedToast'));
+      showToast(openLeft === 0 ? t('allDoneToast') : t('pulledCloserToast', { days: 2 }));
     } else {
       runtime.state.metrics.totalCompleted = Math.max(0, (runtime.state.metrics.totalCompleted || 0) - 1);
       if (b.pillarId) {
@@ -105,19 +131,26 @@ const callbacks = {
           pil.totalCompletedMins = Math.max(0, (pil.totalCompletedMins || 0) - (b.durationMins || 30));
         }
       }
-      audio.chime('tap');
+      audio.tap();
     }
     persist();
     renderAll();
   },
-  toggleMicro: (blockId, microId) => {
+  toggleMicro: (blockId, microId, stepIdx = 0) => {
     const b = runtime.state.blocks.find(x => x.id === blockId);
     const ms = b?.microSteps?.find(x => x.id === microId);
     if (!ms) return;
     ms.done = !ms.done;
-    audio.chime('tap');
+    if (ms.done) audio.microStep(stepIdx);
+    else audio.toggle(false);
     persist();
     renderAll();
+  },
+  alignDayToPeak: () => {
+    const moved = alignBlocksToPeakEnergy();
+    audio.milestone('nudge');
+    renderAll();
+    showToast(t('circAlignedToast', { count: Math.max(1, moved) }));
   },
   quickAddNatural: (raw) => {
     const parsed = parseNaturalInput(raw);
@@ -133,7 +166,7 @@ const callbacks = {
       completedAt: '',
       isAnchor: false,
       deferredDate: '',
-      microSteps: []
+      microSteps: sliceIntoMicroSteps(parsed.title, getLang()).map(text => ({ id: uid('ms'), text, done: false }))
     });
     persist();
     audio.chime('tap');
@@ -158,6 +191,31 @@ const callbacks = {
     persist();
     renderAll();
     showToast(res.deferred > 0 ? t('deferredNotice', { count: res.deferred }) : t('recalibratedToast'));
+  },
+  shiftBlockForward: (blockId, deltaMins = 30) => {
+    const b = runtime.state.blocks.find(x => x.id === blockId);
+    if (!b) return;
+    b.startMins = Math.min(23 * 60 + 30, Math.max(nowMins() + deltaMins, b.startMins + deltaMins));
+    persist();
+    audio.chime('tap');
+    renderAll();
+    showToast(t('antiDriftShiftedToast'));
+  },
+  snoozeDrift: (blockId) => {
+    runtime.snoozedDrift[blockId] = Date.now() + 30 * 60000;
+    renderAll();
+  },
+  freshStartReset: () => {
+    const archived = applyFreshStartReset();
+    audio.chime('seal');
+    renderAll();
+    showToast(t('comebackDoneToast', { count: archived }));
+  },
+  activateShield: () => {
+    const moved = activateShieldDay();
+    audio.chime('seal');
+    renderAll();
+    showToast(t('slumpToast', { count: moved }));
   },
   moveDeferredToday: (blockId) => {
     const b = runtime.state.blocks.find(x => x.id === blockId);
@@ -192,12 +250,64 @@ const callbacks = {
     renderAll();
     showToast(t('pillarScheduledToast', { title }));
   },
+  acceptPendingInvite: () => {
+    const pending = runtime.state.social?.pendingInvite;
+    if (!pending) return;
+    const f = socialAdapter.acceptInviteOrDuel(runtime.state, pending);
+    persist();
+    audio.chime('pullForward');
+    runtime.activeTab = 'circle';
+    renderAll();
+    if (f) showToast(t('inviteAcceptedToast', { name: f.name }));
+  },
+  dismissPendingInvite: () => {
+    if (runtime.state.social) runtime.state.social.pendingInvite = null;
+    persist();
+    renderAll();
+  },
+  copyShareLink: async (kind) => {
+    const url = kind === 'duel'
+      ? socialAdapter.createDuelUrl(window.location.href, runtime.state)
+      : socialAdapter.createInviteUrl(window.location.href, runtime.state);
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(url);
+    } catch {}
+    audio.chime('nudge');
+    showToast(t('circleLinkCopied'));
+  },
+  addCircleFriend: (raw) => {
+    const f = socialAdapter.addFriendByInput(runtime.state, raw);
+    if (!f) return;
+    persist();
+    audio.chime('nudge');
+    renderAll();
+    showToast(t('circleAddedToast', { name: f.name }));
+  },
+  sendCircleNudge: (friendId, kind) => {
+    const f = socialAdapter.sendNudge(runtime.state, friendId);
+    if (!f) return;
+    persist();
+    audio.chime('nudge');
+    showToast(t('circleNudgedToast', { name: f.name, kind }));
+  },
+  startCircleDuel: (friendId) => {
+    const duel = socialAdapter.startDuel(runtime.state, friendId);
+    if (!duel) return;
+    persist();
+    audio.chime('ignite');
+    renderAll();
+    showToast(t('circleDuelStartedToast', { name: duel.opponentName }));
+  },
   openBlockSheet: (id) => openBlockSheet(id, callbacks),
   openFocus: (id, mins = null) => openFocusSheet(id, mins, callbacks),
   openRescue: () => openRescueSheet(callbacks),
   openGuide: () => openGuideSheet(callbacks),
   openPillarSheet: (id) => openPillarSheet(id, callbacks),
-  openSettings: () => openSettingsSheet(callbacks)
+  openSettings: () => openSettingsSheet(callbacks),
+  openBrainDump: () => openBrainDumpSheet(callbacks),
+  openShutdown: () => openShutdownSheet(callbacks),
+  openFutureCard: () => openFutureCardSheet(),
+  openCommandPalette: () => openCommandPalette(callbacks)
 };
 
 function renderChrome() {
@@ -206,16 +316,18 @@ function renderChrome() {
   const mom7 = getRollingMomentum(7);
   const name = s.profile.name?.trim();
 
+  const navItems = [
+    { id: 'now', label: t('navNow'), icon: ICONS.now(19) },
+    { id: 'day', label: t('navDay'), icon: ICONS.day(19) },
+    { id: 'horizon', label: t('navHorizon'), icon: ICONS.horizon(19) },
+    { id: 'circle', label: t('navCircle'), icon: ICONS.circle(19) },
+    { id: 'pulse', label: t('navPulse'), icon: ICONS.pulse(19) }
+  ];
+
   // Desktop left rail
   const rail = document.getElementById('desktop-rail');
   if (rail) {
     rail.setAttribute('aria-label', t('brandName'));
-    const navItems = [
-      { id: 'now', label: t('navNow'), icon: ICONS.now(19) },
-      { id: 'day', label: t('navDay'), icon: ICONS.day(19) },
-      { id: 'horizon', label: t('navHorizon'), icon: ICONS.horizon(19) },
-      { id: 'pulse', label: t('navPulse'), icon: ICONS.pulse(19) }
-    ];
     rail.innerHTML = `
       <div class="rail-brand">
         ${ICONS.brand(30)}
@@ -243,20 +355,40 @@ function renderChrome() {
       <div class="rail-actions">
         <button type="button" class="btn btn-primary btn-full" data-rail-guide>${ICONS.guide(17)} ${esc(t('openGuide'))}</button>
         <button type="button" class="btn btn-ghost btn-full" data-rail-rescue>${ICONS.rescue(17)} ${esc(t('openRescue'))}</button>
+        <button type="button" class="rail-cmdk" data-rail-cmdk>
+          <span style="display:inline-flex; align-items:center; gap:6px;">${ICONS.command(14)} ${esc(t('openCmdK'))}</span>
+          <kbd>Ctrl K</kbd>
+        </button>
       </div>
       <div class="rail-footer">
         <div class="segmented">
           <button type="button" class="seg-btn ${lang === 'en' ? 'active' : ''}" data-rail-lang="en">EN</button>
           <button type="button" class="seg-btn ${lang === 'tr' ? 'active' : ''}" data-rail-lang="tr">TR</button>
         </div>
-        <button type="button" class="icon-btn" style="width:40px; height:40px;" data-rail-settings aria-label="${esc(t('openSettings'))}">
-          ${ICONS.settings(18)}
-        </button>
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="icon-btn" style="width:40px; height:40px;" data-rail-sound aria-label="${esc(t('soundModeLabel'))}: ${esc(s.preferences.soundMode === 'silent' ? t('soundSilent') : s.preferences.soundMode === 'tactile' ? t('soundTactile') : t('soundCinematic'))}" title="${esc(t('soundModeLabel'))}: ${esc(s.preferences.soundMode === 'silent' ? t('soundSilent') : s.preferences.soundMode === 'tactile' ? t('soundTactile') : t('soundCinematic'))}">
+            ${s.preferences.soundMode === 'silent' ? ICONS.mute(17) : ICONS.volume(17)}
+          </button>
+          <button type="button" class="icon-btn" style="width:40px; height:40px;" data-rail-settings aria-label="${esc(t('openSettings'))}">
+            ${ICONS.settings(18)}
+          </button>
+        </div>
       </div>
     `;
     rail.querySelectorAll('[data-tab]').forEach(btn => btn.addEventListener('click', () => callbacks.switchTab(btn.dataset.tab)));
     rail.querySelector('[data-rail-guide]')?.addEventListener('click', () => callbacks.openGuide());
     rail.querySelector('[data-rail-rescue]')?.addEventListener('click', () => callbacks.openRescue());
+    rail.querySelector('[data-rail-cmdk]')?.addEventListener('click', () => callbacks.openCommandPalette());
+    rail.querySelector('[data-rail-sound]')?.addEventListener('click', () => {
+      const order = ['cinematic', 'tactile', 'silent'];
+      const cur = order.indexOf(runtime.state.preferences.soundMode || 'cinematic');
+      const next = order[(cur + 1) % order.length];
+      runtime.state.preferences.soundMode = next;
+      runtime.state.preferences.soundEnabled = next !== 'silent';
+      persist();
+      if (next !== 'silent') audio.toggle(true);
+      renderChrome();
+    });
     rail.querySelector('[data-rail-settings]')?.addEventListener('click', () => callbacks.openSettings());
     rail.querySelectorAll('[data-rail-lang]').forEach(btn => btn.addEventListener('click', () => {
       runtime.state.preferences.lang = btn.dataset.railLang;
@@ -273,13 +405,15 @@ function renderChrome() {
       ? t('navDay')
       : runtime.activeTab === 'horizon'
         ? t('navHorizon')
-        : runtime.activeTab === 'pulse'
-          ? t('navPulse')
-          : (name ? `${getGreeting()}, ${name}` : getGreeting());
+        : runtime.activeTab === 'circle'
+          ? t('navCircle')
+          : runtime.activeTab === 'pulse'
+            ? t('navPulse')
+            : (name ? `${getGreeting()}, ${name}` : getGreeting());
 
     topBar.innerHTML = `
       <div class="brand-mark-row">
-        <span style="display:inline-flex; flex-shrink:0;" aria-hidden="true">${ICONS.brand(28)}</span>
+        <span class="top-brand-badge" aria-hidden="true">${ICONS.brand(28)}</span>
         <div class="top-bar-title-group">
           <h1 class="top-greeting">${esc(tabTitle)}</h1>
           <div class="top-meta">
@@ -300,17 +434,11 @@ function renderChrome() {
     topBar.querySelector('[data-top-settings]')?.addEventListener('click', () => callbacks.openSettings());
   }
 
-  // Mobile bottom navigation
+  // Mobile 5-tab bottom navigation
   const bottomNav = document.getElementById('bottom-nav');
   if (bottomNav) {
     bottomNav.setAttribute('aria-label', t('brandName'));
-    const tabs = [
-      { id: 'now', label: t('navNow'), icon: ICONS.now(20) },
-      { id: 'day', label: t('navDay'), icon: ICONS.day(20) },
-      { id: 'horizon', label: t('navHorizon'), icon: ICONS.horizon(20) },
-      { id: 'pulse', label: t('navPulse'), icon: ICONS.pulse(20) }
-    ];
-    bottomNav.innerHTML = tabs.map(tb => `
+    bottomNav.innerHTML = navItems.map(tb => `
       <button type="button" class="nav-item ${runtime.activeTab === tb.id ? 'active' : ''}" data-tab="${tb.id}">
         ${tb.icon}<span>${esc(tb.label)}</span>
       </button>
@@ -320,6 +448,7 @@ function renderChrome() {
 }
 
 function renderAll() {
+  syncDocumentMeta();
   const obHost = document.getElementById('onboarding-host');
   const frame = document.getElementById('app-frame');
   const bottomNav = document.getElementById('bottom-nav');
@@ -353,11 +482,13 @@ function renderAll() {
     now: document.getElementById('view-now'),
     day: document.getElementById('view-day'),
     horizon: document.getElementById('view-horizon'),
+    circle: document.getElementById('view-circle'),
     pulse: document.getElementById('view-pulse')
   };
   views.now?.setAttribute('aria-label', t('navNow'));
   views.day?.setAttribute('aria-label', t('navDay'));
   views.horizon?.setAttribute('aria-label', t('navHorizon'));
+  views.circle?.setAttribute('aria-label', t('navCircle'));
   views.pulse?.setAttribute('aria-label', t('navPulse'));
 
   Object.entries(views).forEach(([k, node]) => {
@@ -369,15 +500,50 @@ function renderAll() {
   } else {
     stopHorizonCanvas();
   }
+  if (runtime.activeTab === 'pulse') {
+    renderPulseView(views.pulse);
+  } else {
+    stopConstellationCanvas();
+  }
   if (runtime.activeTab === 'now') renderNowView(views.now, callbacks);
   if (runtime.activeTab === 'day') renderDayView(views.day, callbacks);
-  if (runtime.activeTab === 'pulse') renderPulseView(views.pulse);
+  if (runtime.activeTab === 'circle') renderCircleView(views.circle, callbacks);
 }
 
-// Escape closes open sheet
+// Global keyboard shortcuts (Power-user Desktop polish)
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeSheet();
+  if (e.key === 'Escape') {
+    closeSheet();
+    return;
+  }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    if (runtime.state.preferences.onboardingCompleted) callbacks.openCommandPalette();
+    return;
+  }
+  const tag = (e.target?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || !runtime.state.preferences.onboardingCompleted) return;
+  if (document.body.classList.contains('sheet-open') || e.metaKey || e.ctrlKey || e.altKey) return;
+
+  const k = e.key.toLowerCase();
+  if (k === 'n') callbacks.openBlockSheet(null);
+  else if (k === 'f') callbacks.openFocus(null);
+  else if (k === 'r') callbacks.openRescue();
+  else if (k === 'b') callbacks.openBrainDump();
+  else if (k === 'e') callbacks.openShutdown();
+  else if (k === 'g') callbacks.openGuide();
 });
+
+// Parse incoming viral invite / duel deep-links safely on startup
+const incomingLink = socialAdapter.parseIncomingDeepLink(window.location.search);
+if (incomingLink) {
+  if (runtime.state.social) runtime.state.social.pendingInvite = incomingLink;
+  persist();
+  try {
+    const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
+    window.history.replaceState({}, '', cleanUrl);
+  } catch {}
+}
 
 // Register Service Worker safely
 if ('serviceWorker' in navigator) {
@@ -388,14 +554,16 @@ if ('serviceWorker' in navigator) {
 
 // Bootstrap
 checkDayRollover();
+initLiquidGlassOptics();
 applyTheme(runtime.state.preferences.theme);
 renderAll();
 
-// Periodic live clock & NOW divider refresh every 60s
+// Periodic live clock, NOW divider, and Anti-Drift refresh every 60s
 setInterval(() => {
   checkDayRollover();
   if (runtime.state.preferences.onboardingCompleted && !document.hidden) {
     renderChrome();
     if (runtime.activeTab === 'day') renderDayView(document.getElementById('view-day'), callbacks);
+    if (runtime.activeTab === 'now') renderNowView(document.getElementById('view-now'), callbacks);
   }
 }, 60000);

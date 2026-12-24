@@ -1,8 +1,7 @@
-"""Morvia zero-Node validator & production dist/ builder."""
+"""Morvia 2.0 zero-Node validator, hostile copy auditor & production dist/ builder."""
 from __future__ import annotations
 
 import hashlib
-import os
 import re
 import shutil
 import sys
@@ -13,6 +12,19 @@ DIST = ROOT / "dist"
 
 TEXT_EXTS = {".html", ".css", ".js", ".ts", ".json", ".webmanifest", ".svg", ".md", ".yml"}
 MOJIBAKE_MARKERS = ["Ã¼", "Ã¶", "Ã§", "Ä±", "ÄŸ", "ÅŸ", "Ãœ", "Ã–", "Ã‡", "Ä°", "Åž", "ğŸ", "â€”", "â€™", "â€œ"]
+BANNED_TR_PHRASES = [
+    "Oto-tasarla",
+    "Harika takip",
+    "Sütun ekle",
+    "Kuzey Yıldızı Sütunları",
+    "Asgari Gün",
+    "Nefesinle kal",
+    "dk yatırım",
+    "sadk",
+    "dkdk",
+    "günün {done}’inde",
+    "bloktan {done}’i",
+]
 COPY_ITEMS = ["index.html", "404.html", "manifest.webmanifest", "sw.js", "icons", "src"]
 
 
@@ -43,13 +55,14 @@ def check_utf8_and_mojibake() -> None:
 
 def extract_i18n_keys(js_path: Path) -> set[str]:
     text = js_path.read_text(encoding="utf-8")
-    keys = set(re.findall(r"^\s*([a-zA-Z0-9_]+)\s*:", text, flags=re.MULTILINE))
-    return keys
+    return set(re.findall(r"^\s*([a-zA-Z0-9_]+)\s*:", text, flags=re.MULTILINE))
 
 
-def check_i18n_parity() -> None:
-    en_keys = extract_i18n_keys(ROOT / "src" / "i18n" / "en.js")
-    tr_keys = extract_i18n_keys(ROOT / "src" / "i18n" / "tr.js")
+def check_i18n_and_turkish_quality() -> None:
+    en_path = ROOT / "src" / "i18n" / "en.js"
+    tr_path = ROOT / "src" / "i18n" / "tr.js"
+    en_keys = extract_i18n_keys(en_path)
+    tr_keys = extract_i18n_keys(tr_path)
     missing_in_tr = sorted(en_keys - tr_keys)
     extra_in_tr = sorted(tr_keys - en_keys)
     if missing_in_tr or extra_in_tr:
@@ -58,10 +71,16 @@ def check_i18n_parity() -> None:
         if extra_in_tr:
             print(f"[ERROR] Extra keys in tr.js: {extra_in_tr}")
         sys.exit(1)
-    print(f"[OK] i18n parity verified ({len(en_keys)} keys in EN & TR).")
+
+    tr_text = tr_path.read_text(encoding="utf-8")
+    for bad in BANNED_TR_PHRASES:
+        if bad in tr_text:
+            fail(f"Hostile Turkish copy gate failed — banned phrase '{bad}' found in src/i18n/tr.js")
+
+    print(f"[OK] i18n parity & native Turkish quality gate passed ({len(en_keys)} keys in EN & TR).")
 
 
-def check_html_and_imports() -> None:
+def check_html_sw_and_imports() -> None:
     html = (ROOT / "index.html").read_text(encoding="utf-8")
     if "user-scalable=no" in html.lower() or "maximum-scale=1" in html.lower():
         fail("index.html must not lock viewport zoom (user-scalable=no / maximum-scale=1).")
@@ -72,6 +91,15 @@ def check_html_and_imports() -> None:
         if not target.exists():
             fail(f"Missing HTML asset reference: {ref}")
 
+    sw_text = (ROOT / "sw.js").read_text(encoding="utf-8")
+    sw_assets = re.findall(r"['\"](\./[^'\"]+)['\"]", sw_text)
+    for asset in sw_assets:
+        if asset == "./":
+            continue
+        target = (ROOT / asset[2:]).resolve()
+        if not target.exists():
+            fail(f"Missing SW SHELL_ASSET: {asset}")
+
     for js_file in (ROOT / "src").rglob("*.js"):
         content = js_file.read_text(encoding="utf-8")
         imports = re.findall(r'(?:import|export)\s+[^"\']*from\s+["\'](\.[^"\']+)["\']', content)
@@ -80,7 +108,7 @@ def check_html_and_imports() -> None:
             if not resolved.exists():
                 fail(f"Missing ES module import '{imp}' in {js_file.relative_to(ROOT)}")
 
-    print(f"[OK] HTML links ({len(refs)}) and all ES module relative imports resolved.")
+    print(f"[OK] HTML links ({len(refs)}), SW assets ({len(sw_assets)}), and all ES module imports resolved.")
 
 
 def compute_build_hash() -> str:
@@ -108,7 +136,6 @@ def build_dist(build_hash: str) -> None:
         else:
             shutil.copy2(src, dst)
 
-    # Stamp dist/index.html & dist/sw.js with content hash to eliminate stale caches
     dist_html_path = DIST / "index.html"
     dist_html = dist_html_path.read_text(encoding="utf-8")
     dist_html = re.sub(
@@ -120,7 +147,7 @@ def build_dist(build_hash: str) -> None:
 
     dist_sw_path = DIST / "sw.js"
     dist_sw = dist_sw_path.read_text(encoding="utf-8")
-    dist_sw = dist_sw.replace("morvia-v1-shell", f"morvia-v1-{build_hash}")
+    dist_sw = dist_sw.replace("morvia-v2-shell", f"morvia-v2-{build_hash}")
     dist_sw_path.write_text(dist_sw, encoding="utf-8")
 
     total_bytes = sum(f.stat().st_size for f in DIST.rglob("*") if f.is_file())
@@ -129,11 +156,11 @@ def build_dist(build_hash: str) -> None:
 
 def main() -> None:
     check_utf8_and_mojibake()
-    check_i18n_parity()
-    check_html_and_imports()
+    check_i18n_and_turkish_quality()
+    check_html_sw_and_imports()
     build_hash = compute_build_hash()
     build_dist(build_hash)
-    print("[SUCCESS] Morvia build completed with 0 errors, 0 warnings.")
+    print("[SUCCESS] Morvia 2.0 build completed with 0 errors, 0 warnings.")
 
 
 if __name__ == "__main__":

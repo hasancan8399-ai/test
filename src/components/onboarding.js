@@ -2,16 +2,18 @@ import { esc, runtime, uid, persist, nowMins } from '../core/state.js';
 import { sliceIntoMicroSteps } from '../core/intelligence.js';
 import { getLang, setLang, t, formatClock } from '../i18n/index.js';
 import { ICONS } from './icons.js';
+import { bindIgnitionCore } from '../core/kinetics.js';
 
-const HOURS = [5, 6, 7, 8, 9, 10, 20, 21, 22, 23];
+// Half-hour precise slots for Wake (05:30..10:00) and Wind-down (20:00..23:30)
+const WAKE_SLOTS = [330, 360, 390, 420, 450, 480, 510, 540, 570, 600];
+const WIND_SLOTS = [1200, 1230, 1260, 1290, 1320, 1350, 1380, 1410];
 
-function renderTimeRow(group, currentMins, opts) {
-  const hCur = Math.floor(currentMins / 60);
+function renderTimeRow(group, currentMins, slots) {
   return `
     <div class="picker-grid" role="group">
-      ${opts.map(h => `
-        <button type="button" class="picker-pill ${hCur === h ? 'active' : ''}" data-ob-time="${group}" data-mins="${h * 60 + (group === 'wake' ? 30 : 0)}">
-          ${formatClock(h * 60 + (group === 'wake' ? 30 : 0))}
+      ${slots.map(mins => `
+        <button type="button" class="picker-pill ${currentMins === mins ? 'active' : ''}" data-ob-time="${group}" data-mins="${mins}">
+          ${formatClock(mins)}
         </button>
       `).join('')}
     </div>
@@ -35,6 +37,20 @@ export function renderOnboarding(host, callbacks) {
   const draft = runtime.onboardingDraft;
   const lang = getLang();
   const theme = s.preferences.theme;
+  const pending = s.social?.pendingInvite;
+
+  const inviteHtml = pending ? `
+    <div class="invite-banner">
+      <div style="min-width:0; flex:1;">
+        <div class="eyebrow" style="color:var(--accent-ink);">${esc(pending.kind === 'duel' ? t('inviteIncomingDuelTitle') : t('inviteIncomingTitle'))}</div>
+        <div style="font-size:0.86rem; font-weight:650; margin-top:2px;">
+          ${esc(pending.kind === 'duel'
+            ? t('inviteIncomingDuelDesc', { name: pending.name, handle: pending.handle, pts: pending.pts })
+            : t('inviteIncomingDesc', { name: pending.name, handle: pending.handle }))}
+        </div>
+      </div>
+    </div>
+  ` : '';
 
   const cycles = [
     { id: 'heavy', title: t('obCycleHeavy'), desc: t('obCycleHeavyDesc') },
@@ -53,6 +69,7 @@ export function renderOnboarding(host, callbacks) {
   let bodyHtml = '';
   if (step === 0) {
     bodyHtml = `
+      ${inviteHtml}
       <div>
         <div class="eyebrow">${esc(t('obStepLabel', { step: 1 }))}</div>
         <h1 class="onboarding-headline" style="margin-top:6px;">${esc(t('ob1Title'))}</h1>
@@ -84,12 +101,12 @@ export function renderOnboarding(host, callbacks) {
       </div>
       <div class="card card-tight" style="display:flex; flex-direction:column; gap:14px;">
         <div>
-          <div class="eyebrow" style="margin-bottom:8px;">${esc(t('obWakeLabel'))}</div>
-          ${renderTimeRow('wake', draft.wakeMins, HOURS.slice(0, 6))}
+          <div class="eyebrow" style="margin-bottom:8px;">${esc(t('obWakeLabel'))} · <span style="color:var(--accent-ink);">${formatClock(draft.wakeMins)}</span></div>
+          ${renderTimeRow('wake', draft.wakeMins, WAKE_SLOTS)}
         </div>
         <div>
-          <div class="eyebrow" style="margin-bottom:8px;">${esc(t('obWindDownLabel'))}</div>
-          ${renderTimeRow('windDown', draft.windDownMins, HOURS.slice(6))}
+          <div class="eyebrow" style="margin-bottom:8px;">${esc(t('obWindDownLabel'))} · <span style="color:var(--accent-ink);">${formatClock(draft.windDownMins)}</span></div>
+          ${renderTimeRow('windDown', draft.windDownMins, WIND_SLOTS)}
         </div>
       </div>
       <div>
@@ -105,7 +122,7 @@ export function renderOnboarding(host, callbacks) {
       </div>
     `;
   } else {
-    const previewTitle = draft.task.trim() || (lang === 'tr' ? 'Tek bir önemli adımı başlat' : 'Start one meaningful task');
+    const previewTitle = draft.task.trim() || (lang === 'tr' ? 'Sunum slaytlarını hazırla' : 'Prepare presentation slides');
     const previewStep = sliceIntoMicroSteps(previewTitle, lang)[0];
     bodyHtml = `
       <div>
@@ -118,12 +135,22 @@ export function renderOnboarding(host, callbacks) {
       </div>
       <div class="spotlight-card" style="padding:18px;">
         <div class="eyebrow">${esc(t('obPreviewMicro'))}</div>
-        <div id="ob-micro-preview" style="font-size:1.05rem; font-weight:720; margin-top:6px; line-height:1.4;">${esc(previewStep)}</div>
+        <div id="ob-micro-preview" style="font-size:1.02rem; font-weight:720; margin-top:6px; line-height:1.45;">${esc(previewStep)}</div>
       </div>
       <div style="display:grid; grid-template-columns:1fr 2fr; gap:10px;">
         <button type="button" class="btn btn-ghost btn-lg" data-ob-back>${esc(t('back'))}</button>
-        <button type="button" class="btn btn-mint btn-lg" data-ob-finish>${ICONS.bolt(18)} ${esc(t('obFinish'))}</button>
+        <button type="button" class="ignition-core" id="ob-ignition-finish" data-ob-finish>
+          <span class="ignition-ring-wrap" aria-hidden="true">
+            <svg class="ignition-ring-svg" viewBox="0 0 36 36">
+              <circle class="ignition-ring-bg" cx="18" cy="18" r="16" fill="none" stroke-width="2.5" />
+              <circle class="ignition-ring-fg" cx="18" cy="18" r="16" fill="none" stroke-width="2.5" stroke-linecap="round" />
+            </svg>
+            ${ICONS.bolt(16)}
+          </span>
+          <span id="ob-finish-label">${esc(t('obFinish'))}</span>
+        </button>
       </div>
+      <div class="ignition-hint" style="margin-top:-10px;">${esc(t('igniteCoreHold'))}</div>
       <button type="button" class="btn btn-ghost btn-full" data-ob-sample>${esc(t('sampleExplore'))}</button>
     `;
   }
@@ -159,7 +186,6 @@ export function renderOnboarding(host, callbacks) {
     </div>
   `;
 
-  // Wire events
   host.querySelectorAll('[data-ob-lang]').forEach(btn => {
     btn.addEventListener('click', () => {
       const next = btn.dataset.obLang;
@@ -214,7 +240,7 @@ export function renderOnboarding(host, callbacks) {
     draft.task = e.target.value;
     const prev = host.querySelector('#ob-micro-preview');
     if (prev) {
-      const title = draft.task.trim() || (getLang() === 'tr' ? 'Tek bir önemli adımı başlat' : 'Start one meaningful task');
+      const title = draft.task.trim() || (getLang() === 'tr' ? 'Sunum slaytlarını hazırla' : 'Prepare presentation slides');
       prev.textContent = sliceIntoMicroSteps(title, getLang())[0];
     }
   });
@@ -233,47 +259,56 @@ export function renderOnboarding(host, callbacks) {
     btn.addEventListener('click', () => callbacks.loadSample());
   });
 
-  host.querySelector('[data-ob-finish]')?.addEventListener('click', () => {
-    const curLang = getLang();
-    s.profile.name = draft.name.trim().slice(0, 40);
-    s.profile.primaryCycle = draft.cycle || 'heavy';
-    s.profile.wakeMins = draft.wakeMins;
-    s.profile.windDownMins = draft.windDownMins;
-    s.preferences.onboardingCompleted = true;
+  const finishBtn = host.querySelector('#ob-ignition-finish');
+  if (finishBtn) {
+    const finishLabel = host.querySelector('#ob-finish-label');
+    bindIgnitionCore(finishBtn, {
+      onChargeState: (charging) => {
+        if (finishLabel) finishLabel.textContent = charging ? t('igniteCoreCharging') : t('obFinish');
+      },
+      onFire: () => {
+        const curLang = getLang();
+        s.profile.name = draft.name.trim().slice(0, 40);
+        s.profile.primaryCycle = draft.cycle || 'heavy';
+        s.profile.wakeMins = draft.wakeMins;
+        s.profile.windDownMins = draft.windDownMins;
+        s.preferences.onboardingCompleted = true;
 
-    let linkedPillarId = '';
-    if (draft.goal.trim()) {
-      const pil = {
-        id: uid('pil'),
-        title: draft.goal.trim().slice(0, 120),
-        pillar: 'growth',
-        targetWeeklyMins: 180,
-        totalCompletedMins: 0,
-        completedBlocks: 0
-      };
-      s.pillars.push(pil);
-      linkedPillarId = pil.id;
-    }
+        let linkedPillarId = '';
+        if (draft.goal.trim()) {
+          const pil = {
+            id: uid('pil'),
+            title: draft.goal.trim().slice(0, 120),
+            pillar: 'growth',
+            targetWeeklyMins: 180,
+            totalCompletedMins: 0,
+            completedBlocks: 0
+          };
+          s.pillars.push(pil);
+          linkedPillarId = pil.id;
+        }
 
-    if (draft.task.trim()) {
-      const title = draft.task.trim().slice(0, 180);
-      const start = Math.max(s.profile.wakeMins, Math.min(22 * 60, Math.ceil(nowMins() / 15) * 15 + 5));
-      s.blocks.push({
-        id: uid('blk'),
-        title,
-        startMins: start,
-        durationMins: 25,
-        pillar: 'work',
-        pillarId: linkedPillarId,
-        completed: false,
-        completedAt: '',
-        isAnchor: false,
-        deferredDate: '',
-        microSteps: sliceIntoMicroSteps(title, curLang).map(text => ({ id: uid('ms'), text, done: false }))
-      });
-    }
+        if (draft.task.trim()) {
+          const title = draft.task.trim().slice(0, 180);
+          const start = Math.max(s.profile.wakeMins, Math.min(22 * 60, Math.ceil(nowMins() / 15) * 15 + 5));
+          s.blocks.push({
+            id: uid('blk'),
+            title,
+            startMins: start,
+            durationMins: 25,
+            pillar: 'work',
+            pillarId: linkedPillarId,
+            completed: false,
+            completedAt: '',
+            isAnchor: false,
+            deferredDate: '',
+            microSteps: sliceIntoMicroSteps(title, curLang).map(text => ({ id: uid('ms'), text, done: false }))
+          });
+        }
 
-    persist();
-    callbacks.onComplete();
-  });
+        persist();
+        callbacks.onComplete();
+      }
+    });
+  }
 }

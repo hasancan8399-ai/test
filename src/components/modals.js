@@ -13,9 +13,13 @@ import {
 } from '../core/state.js';
 import { storage, downloadBackup } from '../core/storage.js';
 import { audio } from '../core/audio.js';
-import { askMorviaGuide, recalibrateRemainingDay, sliceIntoMicroSteps } from '../core/intelligence.js';
+import { askMorviaGuide, parseBrainDump, recalibrateRemainingDay, sliceIntoMicroSteps } from '../core/intelligence.js';
 import { getLang, setLang, t, formatClock, formatDuration } from '../i18n/index.js';
 import { ICONS } from './icons.js';
+import { generateFutureCardPNG } from './horizon-canvas.js';
+
+const WAKE_SLOTS = [330, 360, 390, 420, 450, 480, 510, 540, 570, 600]; // 05:30 .. 10:00 every 30m
+const WIND_SLOTS = [1200, 1230, 1260, 1290, 1320, 1350, 1380, 1410]; // 20:00 .. 23:30 every 30m
 
 function pillarLabel(p) {
   if (p === 'vitality') return t('pillarVitality');
@@ -48,16 +52,24 @@ export function showToast(message, actionLabel, onAction, duration = 3600) {
 }
 
 let breathTimer = null;
+let activeRecognition = null;
+
 export function closeSheet() {
   if (breathTimer) {
     clearInterval(breathTimer);
     breathTimer = null;
   }
+  if (activeRecognition) {
+    try { activeRecognition.stop(); } catch {}
+    activeRecognition = null;
+  }
   const backdrop = document.getElementById('sheet-backdrop');
-  if (backdrop) {
-    backdrop.classList.remove('open');
+  if (backdrop && backdrop.classList.contains('open')) {
+    audio.sheetClose();
+    backdrop.classList.remove('open', 'no-anim');
     backdrop.innerHTML = '';
   }
+  document.body.classList.remove('sheet-open');
   audio.stopSoundscape();
   if (runtime.timer.intervalId) {
     clearInterval(runtime.timer.intervalId);
@@ -66,6 +78,11 @@ export function closeSheet() {
   }
 }
 
+/**
+ * ZERO-FLICKER Sheet Shell (FIXED #7B):
+ * If a sheet is already open, preserves scroll position and swaps inner content
+ * WITHOUT re-triggering backdrop/panel entrance animations!
+ */
 function openShell(html, ariaLabel = '') {
   const backdrop = document.getElementById('sheet-backdrop');
   if (!backdrop) return null;
@@ -73,6 +90,23 @@ function openShell(html, ariaLabel = '') {
     clearInterval(breathTimer);
     breathTimer = null;
   }
+
+  const alreadyOpen = backdrop.classList.contains('open');
+  const existingPanel = alreadyOpen ? backdrop.querySelector('.sheet-panel') : null;
+
+  if (existingPanel) {
+    const prevScroll = existingPanel.scrollTop;
+    existingPanel.classList.add('no-anim');
+    existingPanel.setAttribute('aria-label', ariaLabel);
+    existingPanel.innerHTML = `<div class="sheet-handle"></div>${html}`;
+    existingPanel.scrollTop = prevScroll;
+    existingPanel.querySelectorAll('[data-sheet-close]').forEach(btn => {
+      btn.addEventListener('click', () => closeSheet());
+    });
+    return existingPanel;
+  }
+
+  backdrop.classList.remove('no-anim');
   backdrop.innerHTML = `
     <div class="sheet-panel" role="dialog" aria-modal="true" aria-label="${esc(ariaLabel)}">
       <div class="sheet-handle"></div>
@@ -80,6 +114,8 @@ function openShell(html, ariaLabel = '') {
     </div>
   `;
   backdrop.classList.add('open');
+  document.body.classList.add('sheet-open');
+  audio.sheetOpen();
   backdrop.onclick = (e) => {
     if (e.target === backdrop) closeSheet();
   };
@@ -135,7 +171,7 @@ export function openBlockSheet(blockId, cb) {
         microSteps: []
       };
 
-  const hours = Array.from({ length: 24 }, (_, i) => i); // 00..23
+  const hours = Array.from({ length: 24 }, (_, i) => i);
   const durations = [15, 25, 30, 45, 60, 90];
 
   const draw = () => {
@@ -235,65 +271,24 @@ export function openBlockSheet(blockId, cb) {
 
     panel.querySelector('#blk-title')?.addEventListener('input', (e) => { draft.title = e.target.value; });
     panel.querySelector('#blk-anchor')?.addEventListener('change', (e) => { draft.isAnchor = e.target.checked; });
-
-    panel.querySelectorAll('[data-blk-hour]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        syncTitle();
-        draft.startMins = Number(btn.dataset.blkHour) * 60 + (draft.startMins % 60);
-        draw();
-      });
-    });
-    panel.querySelectorAll('[data-blk-min]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        syncTitle();
-        draft.startMins = Math.floor(draft.startMins / 60) * 60 + Number(btn.dataset.blkMin);
-        draw();
-      });
-    });
-    panel.querySelectorAll('[data-blk-dur]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        syncTitle();
-        draft.durationMins = Number(btn.dataset.blkDur);
-        draw();
-      });
-    });
-    panel.querySelectorAll('[data-blk-pillar]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        syncTitle();
-        draft.pillar = btn.dataset.blkPillar;
-        draw();
-      });
-    });
-    panel.querySelectorAll('[data-blk-ns]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        syncTitle();
-        draft.pillarId = btn.dataset.blkNs;
-        draw();
-      });
-    });
+    panel.querySelectorAll('[data-blk-hour]').forEach(btn => btn.addEventListener('click', () => { syncTitle(); draft.startMins = Number(btn.dataset.blkHour) * 60 + (draft.startMins % 60); draw(); }));
+    panel.querySelectorAll('[data-blk-min]').forEach(btn => btn.addEventListener('click', () => { syncTitle(); draft.startMins = Math.floor(draft.startMins / 60) * 60 + Number(btn.dataset.blkMin); draw(); }));
+    panel.querySelectorAll('[data-blk-dur]').forEach(btn => btn.addEventListener('click', () => { syncTitle(); draft.durationMins = Number(btn.dataset.blkDur); draw(); }));
+    panel.querySelectorAll('[data-blk-pillar]').forEach(btn => btn.addEventListener('click', () => { syncTitle(); draft.pillar = btn.dataset.blkPillar; draw(); }));
+    panel.querySelectorAll('[data-blk-ns]').forEach(btn => btn.addEventListener('click', () => { syncTitle(); draft.pillarId = btn.dataset.blkNs; draw(); }));
     panel.querySelector('[data-blk-slice]')?.addEventListener('click', () => {
       syncTitle();
-      const steps = sliceIntoMicroSteps(draft.title || 'Focus block', getLang());
-      draft.microSteps = steps.map(text => ({ id: uid('ms'), text, done: false }));
+      draft.microSteps = sliceIntoMicroSteps(draft.title || 'Focus block', getLang()).map(text => ({ id: uid('ms'), text, done: false }));
       draw();
     });
-    panel.querySelectorAll('[data-ms-idx]').forEach(inp => {
-      inp.addEventListener('input', (e) => {
-        const idx = Number(e.target.dataset.msIdx);
-        if (draft.microSteps[idx]) draft.microSteps[idx].text = e.target.value;
-      });
-    });
-    panel.querySelectorAll('[data-ms-del]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        syncTitle();
-        draft.microSteps.splice(Number(btn.dataset.msDel), 1);
-        draw();
-      });
-    });
+    panel.querySelectorAll('[data-ms-idx]').forEach(inp => inp.addEventListener('input', (e) => {
+      const idx = Number(e.target.dataset.msIdx);
+      if (draft.microSteps[idx]) draft.microSteps[idx].text = e.target.value;
+    }));
+    panel.querySelectorAll('[data-ms-del]').forEach(btn => btn.addEventListener('click', () => { syncTitle(); draft.microSteps.splice(Number(btn.dataset.msDel), 1); draw(); }));
     panel.querySelector('[data-ms-add]')?.addEventListener('click', () => {
       syncTitle();
-      const inp = panel.querySelector('#ms-new-input');
-      const v = inp?.value.trim();
+      const v = panel.querySelector('#ms-new-input')?.value.trim();
       if (!v) return;
       draft.microSteps.push({ id: uid('ms'), text: v, done: false });
       draw();
@@ -302,10 +297,7 @@ export function openBlockSheet(blockId, cb) {
     panel.querySelector('[data-blk-save]')?.addEventListener('click', () => {
       syncTitle();
       const cleanTitle = draft.title.trim();
-      if (!cleanTitle) {
-        panel.querySelector('#blk-title')?.focus();
-        return;
-      }
+      if (!cleanTitle) { panel.querySelector('#blk-title')?.focus(); return; }
       const micro = draft.microSteps.filter(x => x.text.trim());
       if (existing) {
         existing.title = cleanTitle.slice(0, 180);
@@ -358,6 +350,393 @@ export function openBlockSheet(blockId, cb) {
     });
   };
   draw();
+}
+
+/* =====================================================================
+   10-SECOND VOICE / TEXT BRAIN DUMP SHEET
+   ===================================================================== */
+export function openBrainDumpSheet(cb) {
+  let rawText = '';
+  let preview = null;
+  let recording = false;
+
+  const SR = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
+
+  const draw = () => {
+    const energyLabel = preview
+      ? (preview.energy === 'low' ? t('dumpEnergyLow') : preview.energy === 'high' ? t('dumpEnergyHigh') : t('dumpEnergySteady'))
+      : '';
+    const energyClass = preview?.energy === 'low' ? 'warm' : preview?.energy === 'high' ? 'mint' : 'accent';
+
+    const panel = openShell(`
+      <div class="sheet-head">
+        <div>
+          <div class="eyebrow" style="color:var(--accent-ink);">${esc(t('ritualDumpBtn'))}</div>
+          <h2 class="sheet-title">${esc(t('dumpTitle'))}</h2>
+        </div>
+        <button type="button" class="icon-btn" style="width:40px; height:40px;" data-sheet-close aria-label="${esc(t('close'))}">${ICONS.close(18)}</button>
+      </div>
+      <p class="muted" style="margin:0 0 12px 0; font-size:0.86rem;">${esc(t('dumpSub'))}</p>
+
+      <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
+        <button type="button" class="mic-btn ${recording ? 'recording' : ''}" id="dump-mic-btn">
+          ${ICONS.mic(17)} <span>${esc(recording ? t('dumpMicStop') : t('dumpMicStart'))}</span>
+        </button>
+        ${!SR ? `<span class="muted" style="font-size:0.74rem;">${esc(t('dumpMicUnsupported'))}</span>` : ''}
+      </div>
+
+      <textarea id="dump-textarea" class="input" maxlength="500" placeholder="${esc(t('dumpPlaceholder'))}">${esc(rawText)}</textarea>
+
+      <div style="margin:10px 0;">
+        <div class="eyebrow" style="margin-bottom:6px;">${esc(t('dumpSamplesLabel'))}</div>
+        <div class="chip-row">
+          ${[t('dumpSample1'), t('dumpSample2'), t('dumpSample3')].map((smp, idx) => `
+            <button type="button" class="chip chip-sm" data-dump-sample="${idx}" style="white-space:normal; text-align:left; line-height:1.3; padding:6px 10px;">
+              ${esc(smp.length > 46 ? `${smp.slice(0, 43)}…` : smp)}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <button type="button" class="btn btn-primary btn-full" id="dump-build-btn">${ICONS.guide(17)} ${esc(t('dumpBuildBtn'))}</button>
+
+      ${preview && preview.blocks.length ? `
+        <div class="card card-tight" style="margin-top:14px; background:var(--accent-soft); border-color:var(--accent); display:flex; flex-direction:column; gap:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="pill ${energyClass}">${esc(energyLabel)}</span>
+            <span class="muted" style="font-size:0.76rem; font-weight:700;">${preview.blocks.length}</span>
+          </div>
+          ${preview.blocks.map(b => `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 8px; border-radius:10px; background:var(--surface);">
+              <span style="font-size:0.84rem; font-weight:650; min-width:0; word-break:break-word;">${esc(b.title)}</span>
+              <span class="muted" style="font-size:0.76rem; font-variant-numeric:tabular-nums; flex-shrink:0;">${esc(formatClock(b.startMins))} · ${esc(formatDuration(b.durationMins))}</span>
+            </div>
+          `).join('')}
+          <button type="button" class="btn btn-mint btn-lg btn-full" id="dump-apply-btn">
+            ${ICONS.check(17)} ${esc(t('dumpApplyBtn', { count: preview.blocks.length }))}
+          </button>
+        </div>
+      ` : ''}
+    `, t('dumpTitle'));
+    if (!panel) return;
+
+    const samples = [t('dumpSample1'), t('dumpSample2'), t('dumpSample3')];
+    const ta = panel.querySelector('#dump-textarea');
+    ta?.addEventListener('input', (e) => { rawText = e.target.value; });
+
+    panel.querySelectorAll('[data-dump-sample]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        rawText = samples[Number(btn.dataset.dumpSample)];
+        preview = parseBrainDump(rawText, getLang());
+        draw();
+      });
+    });
+
+    panel.querySelector('#dump-mic-btn')?.addEventListener('click', () => {
+      if (!SR) { ta?.focus(); return; }
+      if (recording && activeRecognition) {
+        try { activeRecognition.stop(); } catch {}
+        recording = false;
+        draw();
+        return;
+      }
+      try {
+        const rec = new SR();
+        rec.lang = getLang() === 'tr' ? 'tr-TR' : 'en-US';
+        rec.interimResults = false;
+        rec.onresult = (evt) => {
+          const spoken = evt.results?.[0]?.[0]?.transcript || '';
+          rawText = rawText ? `${rawText}, ${spoken}` : spoken;
+          preview = parseBrainDump(rawText, getLang());
+          recording = false;
+          draw();
+        };
+        rec.onerror = () => { recording = false; draw(); };
+        rec.onend = () => { recording = false; activeRecognition = null; };
+        activeRecognition = rec;
+        recording = true;
+        rec.start();
+        draw();
+      } catch {
+        recording = false;
+        draw();
+      }
+    });
+
+    panel.querySelector('#dump-build-btn')?.addEventListener('click', () => {
+      if (ta) rawText = ta.value;
+      if (!rawText.trim()) { showToast(t('dumpEmptyError')); ta?.focus(); return; }
+      preview = parseBrainDump(rawText, getLang());
+      draw();
+    });
+
+    panel.querySelector('#dump-apply-btn')?.addEventListener('click', () => {
+      if (!preview?.blocks?.length) return;
+      preview.blocks.forEach(b => runtime.state.blocks.push(b));
+      persist();
+      audio.chime('ignite');
+      const count = preview.blocks.length;
+      closeSheet();
+      cb.switchTab('day');
+      showToast(t('dumpAppliedToast', { count }));
+    });
+  };
+  draw();
+}
+
+/* =====================================================================
+   45-SECOND EVENING SHUTDOWN & TOMORROW KEYSTONE RITUAL
+   ===================================================================== */
+export function openShutdownSheet(cb) {
+  let step = 0;
+  const openBlocks = getTodayBlocks().filter(b => !b.completed);
+  const doneBlocks = getTodayBlocks().filter(b => b.completed);
+  const rolloverSet = new Set(openBlocks.map(b => b.id));
+  const todayRec = runtime.state.history[todayISO()] || { focusMins: 0, cyclesBroken: 0 };
+  let keystoneTitle = runtime.state.tomorrowKeystone?.title || openBlocks[0]?.title || '';
+
+  const draw = () => {
+    let body = '';
+    if (step === 0) {
+      body = `
+        <div class="eyebrow" style="color:var(--mint-ink);">${esc(t('shutdownStepLabel', { step: 1 }))}</div>
+        <h3 style="margin:4px 0 6px 0; font-size:1.25rem; font-weight:780;">${esc(t('shutdown1Title'))}</h3>
+        <p class="muted" style="margin:0 0 14px 0; font-size:0.88rem;">${esc(t('shutdown1Sub'))}</p>
+        <div class="pill mint" style="margin-bottom:12px;">
+          ${esc(t('shutdown1Stats', { done: doneBlocks.length, mins: formatDuration(todayRec.focusMins || 0), cycles: todayRec.cyclesBroken || 0 }))}
+        </div>
+        ${doneBlocks.length ? `
+          <div style="display:flex; flex-direction:column; gap:6px; margin-bottom:16px;">
+            ${doneBlocks.slice(0, 6).map(b => `
+              <div class="card card-tight" style="padding:10px 12px; display:flex; align-items:center; gap:10px; background:var(--mint-soft); border-color:transparent;">
+                <span style="color:var(--mint-ink);">${ICONS.check(16)}</span>
+                <span style="font-size:0.88rem; font-weight:650;">${esc(b.title)}</span>
+              </div>
+            `).join('')}
+          </div>
+        ` : `
+          <div class="card card-tight" style="margin-bottom:16px; background:var(--surface-subtle);">
+            <div class="muted" style="font-size:0.88rem;">${esc(t('shutdown1Zero'))}</div>
+          </div>
+        `}
+        <button type="button" class="btn btn-primary btn-lg btn-full" id="sd-next">${esc(t('continue'))} ${ICONS.arrowRight(17)}</button>
+      `;
+    } else if (step === 1) {
+      body = `
+        <div class="eyebrow" style="color:var(--warm-ink);">${esc(t('shutdownStepLabel', { step: 2 }))}</div>
+        <h3 style="margin:4px 0 6px 0; font-size:1.25rem; font-weight:780;">${esc(t('shutdown2Title'))}</h3>
+        <p class="muted" style="margin:0 0 14px 0; font-size:0.88rem;">${esc(t('shutdown2Sub'))}</p>
+        ${openBlocks.length ? `
+          <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:16px;">
+            ${openBlocks.map(b => {
+              const checked = rolloverSet.has(b.id);
+              return `
+                <button type="button" class="micro-row" data-sd-roll="${esc(b.id)}" style="${checked ? 'border-color:var(--accent); background:var(--accent-soft);' : ''}">
+                  <span class="micro-check" style="${checked ? 'background:var(--accent); border-color:var(--accent); color:#fff;' : ''}">${checked ? ICONS.check(12) : ''}</span>
+                  <span style="flex:1; min-width:0; word-break:break-word;">${esc(b.title)}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        ` : `
+          <div class="card card-tight" style="margin-bottom:16px; background:var(--mint-soft); border-color:transparent;">
+            <div style="font-weight:650; font-size:0.9rem; color:var(--mint-ink);">${esc(t('shutdown2None'))}</div>
+          </div>
+        `}
+        <div style="display:grid; grid-template-columns:1fr 2fr; gap:8px;">
+          <button type="button" class="btn btn-ghost btn-lg" id="sd-back">${esc(t('back'))}</button>
+          <button type="button" class="btn btn-primary btn-lg" id="sd-next">${esc(t('continue'))} ${ICONS.arrowRight(17)}</button>
+        </div>
+      `;
+    } else {
+      const previewStep = sliceIntoMicroSteps(keystoneTitle || (getLang() === 'tr' ? 'Sunum slaytlarını hazırla' : 'Prepare presentation slides'), getLang())[0];
+      body = `
+        <div class="eyebrow" style="color:var(--accent-ink);">${esc(t('shutdownStepLabel', { step: 3 }))}</div>
+        <h3 style="margin:4px 0 6px 0; font-size:1.25rem; font-weight:780;">${esc(t('shutdown3Title'))}</h3>
+        <p class="muted" style="margin:0 0 12px 0; font-size:0.88rem;">${esc(t('shutdown3Sub'))}</p>
+        <input id="sd-keystone" class="input" type="text" maxlength="140" placeholder="${esc(t('shutdownKeystonePlaceholder'))}" value="${esc(keystoneTitle)}" />
+        <div class="spotlight-card" style="padding:14px; margin:12px 0 16px 0;">
+          <div class="eyebrow">${esc(t('obPreviewMicro'))}</div>
+          <div id="sd-key-preview" style="font-weight:720; font-size:0.94rem; margin-top:4px;">${esc(previewStep)}</div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 2fr; gap:8px;">
+          <button type="button" class="btn btn-ghost btn-lg" id="sd-back">${esc(t('back'))}</button>
+          <button type="button" class="btn btn-mint btn-lg" id="sd-seal">${ICONS.check(17)} ${esc(t('shutdownSealBtn'))}</button>
+        </div>
+      `;
+    }
+
+    const panel = openShell(`
+      <div class="sheet-head">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="color:var(--warm-ink);">${ICONS.sunset(20)}</span>
+          <h2 class="sheet-title">${esc(t('shutdownTitle'))}</h2>
+        </div>
+        <button type="button" class="icon-btn" style="width:40px; height:40px;" data-sheet-close aria-label="${esc(t('close'))}">${ICONS.close(18)}</button>
+      </div>
+      <div class="shutdown-card-steps">
+        <span class="shutdown-seg ${step === 0 ? 'active' : 'done'}"></span>
+        <span class="shutdown-seg ${step === 1 ? 'active' : (step > 1 ? 'done' : '')}"></span>
+        <span class="shutdown-seg ${step === 2 ? 'active' : ''}"></span>
+      </div>
+      ${body}
+    `, t('shutdownTitle'));
+    if (!panel) return;
+
+    panel.querySelector('#sd-next')?.addEventListener('click', () => { step = Math.min(2, step + 1); draw(); });
+    panel.querySelector('#sd-back')?.addEventListener('click', () => { step = Math.max(0, step - 1); draw(); });
+    panel.querySelectorAll('[data-sd-roll]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.sdRoll;
+        if (rolloverSet.has(id)) rolloverSet.delete(id);
+        else rolloverSet.add(id);
+        draw();
+      });
+    });
+    panel.querySelector('#sd-keystone')?.addEventListener('input', (e) => {
+      keystoneTitle = e.target.value;
+      const pv = panel.querySelector('#sd-key-preview');
+      if (pv) pv.textContent = sliceIntoMicroSteps(keystoneTitle || 'Focus', getLang())[0];
+    });
+    panel.querySelector('#sd-seal')?.addEventListener('click', () => {
+      const tmr = new Date();
+      tmr.setDate(tmr.getDate() + 1);
+      const tmrISO = todayISO(tmr);
+      rolloverSet.forEach(id => {
+        const b = runtime.state.blocks.find(x => x.id === id);
+        if (b && !b.completed && !b.isAnchor) b.deferredDate = tmrISO;
+      });
+      const cleanKey = keystoneTitle.trim();
+      if (cleanKey) {
+        runtime.state.tomorrowKeystone = {
+          title: cleanKey,
+          pillar: 'work',
+          pillarId: runtime.state.pillars[0]?.id || '',
+          durationMins: 25,
+          forDate: tmrISO,
+          microSteps: sliceIntoMicroSteps(cleanKey, getLang()).map(text => ({ id: uid('ms'), text, done: false }))
+        };
+      }
+      runtime.state.lastShutdownDate = todayISO();
+      persist();
+      audio.chime('seal');
+      closeSheet();
+      cb.onChange();
+      showToast(t('shutdownSealedToast'));
+    });
+  };
+  draw();
+}
+
+/* =====================================================================
+   SHAREABLE FUTURE CARD PNG SHEET
+   ===================================================================== */
+export function openFutureCardSheet() {
+  const dataUrl = generateFutureCardPNG();
+  const panel = openShell(`
+    <div class="sheet-head">
+      <div>
+        <div class="eyebrow" style="color:var(--mint-ink);">${esc(t('futureCardKicker'))}</div>
+        <h2 class="sheet-title">${esc(t('futureCardTitle'))}</h2>
+      </div>
+      <button type="button" class="icon-btn" style="width:40px; height:40px;" data-sheet-close aria-label="${esc(t('close'))}">${ICONS.close(18)}</button>
+    </div>
+    <p class="muted" style="margin:0 0 14px 0; font-size:0.84rem;">${esc(t('futureCardSub'))}</p>
+    <img id="future-card-img" class="future-card-preview" src="${dataUrl}" alt="${esc(t('futureCardTitle'))}" />
+    <div style="display:flex; gap:8px; margin-top:16px;">
+      <button type="button" class="btn btn-primary btn-lg" style="flex:1;" id="fc-download">${ICONS.download(17)} ${esc(t('download'))}</button>
+      ${typeof navigator !== 'undefined' && navigator.share ? `<button type="button" class="btn btn-soft btn-lg" id="fc-share">${ICONS.share(17)} ${esc(t('share'))}</button>` : ''}
+    </div>
+  `, t('futureCardTitle'));
+  if (!panel) return;
+
+  panel.querySelector('#fc-download')?.addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `morvia-future-${todayISO()}.png`;
+    a.click();
+    showToast(t('futureCardSavedToast'));
+  });
+
+  panel.querySelector('#fc-share')?.addEventListener('click', async () => {
+    try {
+      const res = await fetch(dataUrl);
+      const blob = await res.blob();
+      const file = new File([blob], `morvia-future-${todayISO()}.png`, { type: 'image/png' });
+      await navigator.share({ title: t('brandName'), text: t('brandTag'), files: [file] });
+    } catch {}
+  });
+}
+
+/* =====================================================================
+   COMMAND PALETTE (Cmd/Ctrl+K)
+   ===================================================================== */
+export function openCommandPalette(cb) {
+  let query = '';
+  const actions = [
+    { id: 'new', label: t('cmdNewBlock'), shortcut: 'N', run: () => cb.openBlockSheet(null) },
+    { id: 'dump', label: t('cmdBrainDump'), shortcut: 'B', run: () => cb.openBrainDump() },
+    { id: 'focus', label: t('cmdFocus'), shortcut: 'F', run: () => cb.openFocus(null) },
+    { id: 'rescue', label: t('cmdRescue'), shortcut: 'R', run: () => cb.openRescue() },
+    { id: 'shutdown', label: t('cmdShutdown'), shortcut: 'E', run: () => cb.openShutdown() },
+    { id: 'guide', label: t('cmdGuide'), shortcut: 'G', run: () => cb.openGuide() },
+    { id: 'card', label: t('cmdFutureCard'), shortcut: '', run: () => openFutureCardSheet() },
+    { id: 'now', label: t('cmdGoNow'), shortcut: '1', run: () => cb.switchTab('now') },
+    { id: 'day', label: t('cmdGoDay'), shortcut: '2', run: () => cb.switchTab('day') },
+    { id: 'horizon', label: t('cmdGoHorizon'), shortcut: '3', run: () => cb.switchTab('horizon') },
+    { id: 'circle', label: t('cmdGoCircle'), shortcut: '4', run: () => cb.switchTab('circle') },
+    { id: 'pulse', label: t('cmdGoPulse'), shortcut: '5', run: () => cb.switchTab('pulse') },
+    { id: 'lang', label: t('cmdToggleLang'), shortcut: '', run: () => cb.toggleLang() },
+    { id: 'theme', label: t('cmdToggleTheme'), shortcut: '', run: () => cb.cycleTheme() }
+  ];
+
+  const panel = openShell(`
+    <div class="sheet-head" style="margin-bottom:10px;">
+      <div style="display:flex; align-items:center; gap:8px;">
+        ${ICONS.command(18)}
+        <h2 class="sheet-title">${esc(t('cmdTitle'))}</h2>
+      </div>
+      <button type="button" class="icon-btn" style="width:38px; height:38px;" data-sheet-close aria-label="${esc(t('close'))}">${ICONS.close(17)}</button>
+    </div>
+    <input id="cmdk-input" class="input" type="text" placeholder="${esc(t('cmdPlaceholder'))}" autocomplete="off" />
+    <div class="cmdk-list" id="cmdk-list"></div>
+  `, t('cmdTitle'));
+  if (!panel) return;
+
+  const listEl = panel.querySelector('#cmdk-list');
+  const inp = panel.querySelector('#cmdk-input');
+
+  const renderList = () => {
+    const q = query.trim().toLowerCase();
+    const matched = q ? actions.filter(a => a.label.toLowerCase().includes(q)) : actions;
+    if (!matched.length) {
+      listEl.innerHTML = `<div class="muted" style="padding:14px; text-align:center; font-size:0.86rem;">${esc(t('cmdEmpty'))}</div>`;
+      return;
+    }
+    listEl.innerHTML = matched.map(a => `
+      <button type="button" class="cmdk-item" data-cmd-id="${a.id}">
+        <span>${esc(a.label)}</span>
+        ${a.shortcut ? `<span class="cmdk-shortcut">${a.shortcut}</span>` : ''}
+      </button>
+    `).join('');
+    listEl.querySelectorAll('[data-cmd-id]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const hit = actions.find(x => x.id === btn.dataset.cmdId);
+        closeSheet();
+        hit?.run();
+      });
+    });
+  };
+
+  inp?.addEventListener('input', (e) => { query = e.target.value; renderList(); });
+  inp?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      listEl.querySelector('.cmdk-item')?.click();
+    }
+  });
+  renderList();
+  setTimeout(() => inp?.focus(), 40);
 }
 
 /* =====================================================================
@@ -604,7 +983,7 @@ export function openRescueSheet(cb) {
         </div>
       </button>
       <button type="button" class="rescue-option" data-rescue="lowEnergy">
-        <span style="width:42px; height:42px; border-radius:14px; background:var(--mint-soft); color:var(--mint-ink); display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">${ICONS.moon(20)}</span>
+        <span style="width:42px; height:42px; border-radius:14px; background:var(--mint-soft); color:var(--mint-ink); display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">${ICONS.shield(20)}</span>
         <div>
           <div style="font-weight:750; font-size:0.95rem;">${esc(t('rescueLowEnergy'))}</div>
           <div class="muted" style="font-size:0.8rem; margin-top:2px;">${esc(t('rescueLowEnergyDesc'))}</div>
@@ -688,7 +1067,7 @@ export function openRescueSheet(cb) {
 }
 
 /* =====================================================================
-   PILLAR COMPOSER / EDITOR SHEET
+   PILLAR (90-DAY GOAL) COMPOSER / EDITOR SHEET
    ===================================================================== */
 export function openPillarSheet(pillarId, cb) {
   const existing = pillarId ? runtime.state.pillars.find(p => p.id === pillarId) : null;
@@ -731,14 +1110,10 @@ export function openPillarSheet(pillarId, cb) {
     `, existing ? t('pillarEditTitle') : t('pillarNewTitle'));
     if (!panel) return;
 
-    const sync = () => {
-      const i = panel.querySelector('#pil-title');
-      if (i) draft.title = i.value;
-    };
+    const sync = () => { const i = panel.querySelector('#pil-title'); if (i) draft.title = i.value; };
     panel.querySelector('#pil-title')?.addEventListener('input', (e) => { draft.title = e.target.value; });
     panel.querySelectorAll('[data-pil-cat]').forEach(btn => btn.addEventListener('click', () => { sync(); draft.pillar = btn.dataset.pilCat; draw(); }));
     panel.querySelectorAll('[data-pil-tgt]').forEach(btn => btn.addEventListener('click', () => { sync(); draft.targetWeeklyMins = Number(btn.dataset.pilTgt); draw(); }));
-
     panel.querySelector('[data-pil-save]')?.addEventListener('click', () => {
       sync();
       const title = draft.title.trim();
@@ -761,7 +1136,6 @@ export function openPillarSheet(pillarId, cb) {
       closeSheet();
       cb.onChange();
     });
-
     panel.querySelector('[data-pil-del]')?.addEventListener('click', () => {
       if (!existing) return;
       runtime.state.pillars = runtime.state.pillars.filter(p => p.id !== existing.id);
@@ -774,7 +1148,7 @@ export function openPillarSheet(pillarId, cb) {
 }
 
 /* =====================================================================
-   MORVIA GUIDE SHEET (Offline Intelligence + Optional Cloud AI)
+   MORVIA GUIDE SHEET (Offline Intelligence + Optional Cloud AI) — ZERO FLICKER
    ===================================================================== */
 export function openGuideSheet(cb) {
   const s = runtime.state;
@@ -868,7 +1242,7 @@ export function openGuideSheet(cb) {
 }
 
 /* =====================================================================
-   SETTINGS SHEET
+   SETTINGS SHEET — EXACT HALF-HOUR SYNC (FIX #2)
    ===================================================================== */
 export function openSettingsSheet(cb) {
   let confirmReset = false;
@@ -876,8 +1250,6 @@ export function openSettingsSheet(cb) {
     const s = runtime.state;
     const lang = getLang();
     const theme = s.preferences.theme;
-    const wakeHours = [5, 6, 7, 8, 9, 10];
-    const windHours = [20, 21, 22, 23];
 
     const panel = openShell(`
       <div class="sheet-head">
@@ -901,10 +1273,14 @@ export function openSettingsSheet(cb) {
             <button type="button" class="seg-btn ${theme === 'oled' ? 'active' : ''}" data-set-theme="oled">${esc(t('themeOled'))}</button>
           </div>
         </div>
-        <label class="setting-row" style="cursor:pointer;">
-          <span>${esc(t('setSound'))}</span>
-          <input id="set-sound" class="switch" type="checkbox" ${s.preferences.soundEnabled ? 'checked' : ''} />
-        </label>
+        <div class="setting-row" style="flex-wrap:wrap;">
+          <span>${esc(t('soundModeLabel'))}</span>
+          <div class="segmented" role="group" aria-label="${esc(t('soundModeLabel'))}">
+            <button type="button" class="seg-btn ${(s.preferences.soundMode || 'cinematic') === 'cinematic' ? 'active' : ''}" data-set-soundmode="cinematic">${esc(t('soundCinematic'))}</button>
+            <button type="button" class="seg-btn ${s.preferences.soundMode === 'tactile' ? 'active' : ''}" data-set-soundmode="tactile">${esc(t('soundTactile'))}</button>
+            <button type="button" class="seg-btn ${s.preferences.soundMode === 'silent' ? 'active' : ''}" data-set-soundmode="silent">${esc(t('soundSilent'))}</button>
+          </div>
+        </div>
       </div>
 
       <div class="eyebrow" style="margin:12px 0 6px 2px;">${esc(t('setRhythmGroup'))}</div>
@@ -914,15 +1290,15 @@ export function openSettingsSheet(cb) {
           <input id="set-name" class="input" type="text" maxlength="40" value="${esc(s.profile.name)}" />
         </div>
         <div>
-          <div class="eyebrow" style="margin-bottom:6px;">${esc(t('setWake'))} · ${esc(formatClock(s.profile.wakeMins))}</div>
+          <div class="eyebrow" style="margin-bottom:6px;">${esc(t('setWake'))} · <span id="set-wake-label" style="color:var(--accent-ink);">${esc(formatClock(s.profile.wakeMins))}</span></div>
           <div class="picker-grid">
-            ${wakeHours.map(h => `<button type="button" class="picker-pill ${Math.floor(s.profile.wakeMins / 60) === h ? 'active' : ''}" data-set-wake="${h * 60 + 30}">${esc(formatClock(h * 60 + 30))}</button>`).join('')}
+            ${WAKE_SLOTS.map(mins => `<button type="button" class="picker-pill ${s.profile.wakeMins === mins ? 'active' : ''}" data-set-wake="${mins}">${esc(formatClock(mins))}</button>`).join('')}
           </div>
         </div>
         <div>
-          <div class="eyebrow" style="margin-bottom:6px;">${esc(t('setWindDown'))} · ${esc(formatClock(s.profile.windDownMins))}</div>
+          <div class="eyebrow" style="margin-bottom:6px;">${esc(t('setWindDown'))} · <span id="set-wind-label" style="color:var(--accent-ink);">${esc(formatClock(s.profile.windDownMins))}</span></div>
           <div class="picker-grid">
-            ${windHours.map(h => `<button type="button" class="picker-pill ${Math.floor(s.profile.windDownMins / 60) === h ? 'active' : ''}" data-set-wind="${h * 60}">${esc(formatClock(h * 60))}</button>`).join('')}
+            ${WIND_SLOTS.map(mins => `<button type="button" class="picker-pill ${s.profile.windDownMins === mins ? 'active' : ''}" data-set-wind="${mins}">${esc(formatClock(mins))}</button>`).join('')}
           </div>
         </div>
       </div>
@@ -985,9 +1361,16 @@ export function openSettingsSheet(cb) {
       });
     });
 
-    panel.querySelector('#set-sound')?.addEventListener('change', (e) => {
-      s.preferences.soundEnabled = e.target.checked;
-      persist();
+    panel.querySelectorAll('[data-set-soundmode]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.setSoundmode;
+        s.preferences.soundMode = mode;
+        s.preferences.soundEnabled = mode !== 'silent';
+        persist();
+        if (mode !== 'silent') audio.toggle(true);
+        cb.onChange();
+        draw();
+      });
     });
 
     panel.querySelector('#set-name')?.addEventListener('input', (e) => {

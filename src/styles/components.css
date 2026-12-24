@@ -2,6 +2,8 @@
 
 /* Surfaces */
 .card {
+  position: relative;
+  overflow: hidden;
   background: var(--surface);
   backdrop-filter: var(--backdrop);
   -webkit-backdrop-filter: var(--backdrop);
@@ -9,6 +11,34 @@
   border-radius: var(--r-lg);
   padding: var(--sp-5);
   box-shadow: var(--shadow-sm), var(--glass-edge);
+  transition: transform 0.26s var(--ease-ios-morph), border-color 0.22s ease, box-shadow 0.26s var(--ease-ios-morph);
+}
+
+.card::before,
+.spotlight-card::before,
+.ritual-tile::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0;
+  background: radial-gradient(380px circle at var(--glow-x, 50%) var(--glow-y, 20%), rgba(165, 177, 255, 0.13), transparent 55%);
+  transition: opacity 0.28s ease;
+}
+
+@media (hover: hover) {
+  .card:hover::before,
+  .spotlight-card:hover::before,
+  .ritual-tile:hover::before {
+    opacity: 1;
+  }
+}
+
+[data-theme="light"] .card::before,
+[data-theme="light"] .spotlight-card::before,
+[data-theme="light"] .ritual-tile::before {
+  background: radial-gradient(360px circle at var(--glow-x, 50%) var(--glow-y, 20%), rgba(74, 91, 240, 0.08), transparent 56%);
 }
 
 .card-tight {
@@ -626,14 +656,23 @@ textarea.input {
   display: none;
   align-items: flex-end;
   justify-content: center;
-  background: rgba(4, 6, 12, 0.68);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(4, 6, 12, 0.80);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+[data-theme="light"] .sheet-backdrop {
+  background: rgba(15, 23, 42, 0.56);
 }
 
 .sheet-backdrop.open {
   display: flex;
-  animation: fadeIn 0.18s ease;
+  animation: fadeIn 0.16s ease;
+}
+
+.sheet-backdrop.no-anim,
+.sheet-panel.no-anim {
+  animation: none !important;
 }
 
 @keyframes fadeIn {
@@ -649,14 +688,15 @@ textarea.input {
   border-radius: var(--r-sheet) var(--r-sheet) 0 0;
   padding: 10px 20px calc(24px + var(--sab)) 20px;
   background: var(--surface-solid);
+  opacity: 1;
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-lg);
-  animation: sheetRise 0.28s var(--ease-out);
+  animation: sheetRise 0.24s var(--ease-out);
 }
 
 @keyframes sheetRise {
-  from { transform: translateY(42px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
+  from { transform: translateY(32px) scale(0.985); opacity: 1; }
+  to { transform: translateY(0) scale(1); opacity: 1; }
 }
 
 @media (min-width: 768px) {
@@ -926,4 +966,545 @@ textarea.input {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* =====================================================================
+   MORVIA 2.0 SIGNATURE COMPONENTS
+   ===================================================================== */
+
+/* Proactive Anti-Drift, Comeback Grace & Slump Shield */
+.antidrift-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: linear-gradient(135deg, var(--warm-soft), var(--surface));
+  border: 1px solid rgba(245, 184, 110, 0.36);
+  box-shadow: var(--shadow-sm);
+}
+
+.comeback-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  border-radius: var(--r-md);
+  background: linear-gradient(135deg, var(--mint-soft), var(--surface));
+  border: 1px solid rgba(78, 217, 172, 0.36);
+  box-shadow: var(--shadow-sm);
+}
+
+.slump-shield-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: linear-gradient(135deg, var(--accent-soft), var(--surface));
+  border: 1px solid rgba(124, 140, 255, 0.28);
+}
+
+.invite-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: linear-gradient(135deg, rgba(124, 140, 255, 0.2), rgba(78, 217, 172, 0.14));
+  border: 1px solid var(--accent);
+}
+
+@media (min-width: 768px) {
+  .invite-banner {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+/* Quick Rituals Row (Voice Brain Dump + Evening Shutdown) */
+.rituals-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.ritual-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 13px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: transform 0.16s var(--ease-spring), border-color 0.18s ease, background 0.18s ease;
+}
+
+.ritual-tile:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+.ritual-tile:active { transform: scale(0.97); }
+.ritual-tile.highlight {
+  border-color: rgba(245, 184, 110, 0.45);
+  background: linear-gradient(135deg, var(--warm-soft), var(--surface));
+}
+.ritual-tile.sealed {
+  border-color: rgba(78, 217, 172, 0.35);
+}
+
+.ritual-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* Future Fork Legend & Stats */
+.fork-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fork-stats-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.fork-stat-box {
+  padding: 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.future-card-preview {
+  width: 100%;
+  max-width: 240px;
+  aspect-ratio: 9 / 16;
+  border-radius: 18px;
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  margin: 0 auto;
+  display: block;
+  object-fit: cover;
+}
+
+/* Morvia Circle (Social Arena) */
+.peer-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.cofocus-avatar {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 0.9rem;
+  color: #FFFFFF;
+}
+
+.cofocus-avatar svg {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+
+.cofocus-initials {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.nudge-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.nudge-btn {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  border-radius: var(--r-pill);
+  min-height: 30px;
+  padding: 0 10px;
+  font-family: inherit;
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.14s var(--ease-spring), background 0.16s ease, color 0.16s ease;
+}
+
+.nudge-btn:hover { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent); }
+.nudge-btn:active { transform: scale(0.92); }
+
+.duel-track-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.duel-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.league-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.league-row.is-you {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.league-rank {
+  width: 24px;
+  font-weight: 800;
+  font-size: 0.85rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* Voice Brain Dump Mic Ring */
+.mic-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 18px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: 750;
+  cursor: pointer;
+  transition: transform 0.16s var(--ease-spring), background 0.18s ease;
+}
+
+.mic-btn.recording {
+  background: var(--rose);
+  border-color: var(--rose);
+  color: #FFFFFF;
+  animation: micPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes micPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(242, 124, 141, 0.55); }
+  50% { box-shadow: 0 0 0 12px rgba(242, 124, 141, 0); }
+}
+
+/* Evening Shutdown Stepper */
+.shutdown-card-steps {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.shutdown-seg {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background 0.25s ease;
+}
+
+.shutdown-seg.active {
+  background: var(--warm);
+}
+
+.shutdown-seg.done {
+  background: var(--mint);
+}
+
+/* Command Palette (Cmd/Ctrl+K) */
+.cmdk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 52dvh;
+  overflow-y: auto;
+  margin-top: 10px;
+}
+
+.cmdk-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cmdk-item:hover,
+.cmdk-item:focus-visible {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-color: rgba(124, 140, 255, 0.28);
+}
+
+.cmdk-shortcut {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+/* =====================================================================
+   MORVIA 2027 MOONSHOT — KINETICS, IGNITION CORE, CONSTELLATION & SLIDER
+   ===================================================================== */
+
+/* Staggered weightless column reveal */
+.view-pane.active .workspace-col > * {
+  animation: iosReveal 0.42s var(--ease-ios-morph) both;
+}
+.view-pane.active .workspace-col > *:nth-child(2) { animation-delay: 0.04s; }
+.view-pane.active .workspace-col > *:nth-child(3) { animation-delay: 0.08s; }
+.view-pane.active .workspace-col > *:nth-child(4) { animation-delay: 0.12s; }
+.view-pane.active .workspace-col > *:nth-child(5) { animation-delay: 0.16s; }
+
+@keyframes iosReveal {
+  from { opacity: 0; transform: translateY(10px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Kinetic Ignition Core (Hold 1.2s to ignite — or instant tap) */
+.ignition-core {
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 18px;
+  border-radius: 16px;
+  border: 1px solid rgba(245, 184, 110, 0.45);
+  background: linear-gradient(135deg, #F5B86E 0%, #E8A252 100%);
+  color: #1A1104;
+  font-family: inherit;
+  font-size: var(--text-base);
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(245, 184, 110, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  transition: transform 0.22s var(--ease-spring), box-shadow 0.22s ease;
+}
+
+.ignition-core.charging {
+  transform: scale(0.965);
+  box-shadow: 0 0 0 6px rgba(245, 184, 110, 0.25), 0 0 36px rgba(124, 140, 255, 0.45);
+}
+
+.ignition-core.ignited {
+  transform: scale(1.03);
+}
+
+.ignition-ring-wrap {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.ignition-ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 34px;
+  height: 34px;
+  transform: rotate(-90deg);
+}
+
+.ignition-ring-bg {
+  stroke: rgba(26, 17, 4, 0.18);
+}
+
+.ignition-ring-fg {
+  stroke: #1A1104;
+  transition: stroke-dashoffset 0.04s linear;
+}
+
+.ignition-hint {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 650;
+  color: var(--ink-muted);
+  letter-spacing: 0.01em;
+}
+
+/* Harmonic Kinetic Shockwave Ripple (zero confetti clichés!) */
+.kinetic-shockwave {
+  position: fixed;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 5000;
+  transform: translate(-50%, -50%) scale(0.4);
+  opacity: 0.85;
+  border: 2.5px solid var(--accent);
+  box-shadow: 0 0 40px var(--accent);
+  animation: shockwaveExpand 0.85s var(--ease-ios-morph) forwards;
+}
+
+.kinetic-shockwave.tone-warm {
+  border-color: var(--warm);
+  box-shadow: 0 0 48px rgba(245, 184, 110, 0.65);
+}
+
+.kinetic-shockwave.tone-mint {
+  border-color: var(--mint);
+  box-shadow: 0 0 48px rgba(78, 217, 172, 0.65);
+}
+
+@keyframes shockwaveExpand {
+  0% { transform: translate(-50%, -50%) scale(0.5); opacity: 0.9; }
+  100% { transform: translate(-50%, -50%) scale(36); opacity: 0; }
+}
+
+/* Constellation of Proof Canvas */
+.constellation-frame {
+  position: relative;
+  width: 100%;
+  height: 212px;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #080D1F;
+  cursor: pointer;
+}
+
+.constellation-frame canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Continuous Future Fork Time-Lapse Slider */
+.future-slider-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.future-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 36px;
+  background: transparent;
+  cursor: pointer;
+  margin: 0;
+}
+
+.future-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--mint));
+}
+
+.future-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -9px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 2.5px solid var(--accent);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  transition: transform 0.16s var(--ease-spring);
+}
+
+.future-slider::-webkit-slider-thumb:active {
+  transform: scale(1.18);
+}
+
+.future-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--mint));
+}
+
+.future-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 2.5px solid var(--accent);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+/* Circadian Energy Ribbon */
+.circadian-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  margin-top: 2px;
 }

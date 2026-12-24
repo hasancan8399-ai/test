@@ -1,6 +1,7 @@
-import { esc, getRollingMomentum, runtime, todayISO } from '../core/state.js';
-import { t, formatDuration, formatClock } from '../i18n/index.js';
+import { esc, getRollingMomentum, getSlumpAnalysis, runtime, todayISO } from '../core/state.js';
+import { t, formatDuration, formatClock, formatWeekday } from '../i18n/index.js';
 import { ICONS } from '../components/icons.js';
+import { mountConstellationCanvas, playConstellationMelody } from '../components/constellation-canvas.js';
 
 function frictionLabel(type) {
   if (type === 'distracted') return t('rescueDistracted');
@@ -14,11 +15,13 @@ export function renderPulseView(el) {
   const s = runtime.state;
   const mom7 = getRollingMomentum(7);
   const mom30 = getRollingMomentum(30);
-  const selDate = runtime.selectedMatrixDate || todayISO();
+  const slump = getSlumpAnalysis();
+  const todayKey = todayISO();
+  const selDate = runtime.selectedMatrixDate || todayKey;
+  const todayRec = s.history[todayKey] || { completed: 0, focusMins: 0, cyclesBroken: 0 };
 
   // Build 16-week (112 days) compounding matrix
   const today = new Date();
-  const todayKey = todayISO(today);
   const cells = [];
   for (let i = 111; i >= 0; i--) {
     const d = new Date(today);
@@ -33,10 +36,10 @@ export function renderPulseView(el) {
 
   const selRec = s.history[selDate];
   const selText = selRec && (selRec.completed > 0 || selRec.focusMins > 0)
-    ? t('matrixDayInfo', { date: selDate, done: selRec.completed || 0, mins: selRec.focusMins || 0 })
+    ? t('matrixDayInfo', { date: selDate, done: selRec.completed || 0, mins: formatDuration(selRec.focusMins || 0) })
     : t('matrixDayEmpty', { date: selDate });
 
-  // Peak flow window from completed blocks
+  // Peak flow window from live completed blocks
   const hourBuckets = {};
   for (const b of s.blocks) {
     if (b.completed && b.completedAt) {
@@ -60,7 +63,29 @@ export function renderPulseView(el) {
     ? t('insightFrictionTop', { type: frictionLabel(frictionEntries[0][0]), count: frictionEntries[0][1] })
     : t('insightFrictionEmpty');
 
-  const tipKey = mom7.pct >= 70 ? 'insightTipStrong' : mom7.pct <= 30 ? 'insightTipLow' : 'insightTipBalanced';
+  // Live-reactive 3rd behavioral insight (FIXED — reacts immediately to completed blocks, focus mins, slump!)
+  let thirdInsight = '';
+  if ((todayRec.completed || 0) > 0 || (todayRec.focusMins || 0) > 0) {
+    thirdInsight = t('insightTodayActive', {
+      done: todayRec.completed || 0,
+      mins: formatDuration(todayRec.focusMins || 0)
+    });
+  } else if (mom7.pct >= 70) {
+    thirdInsight = t('insightTipStrong', { pct: mom7.pct });
+  } else if (mom7.pct <= 30) {
+    thirdInsight = t('insightTipLow');
+  } else {
+    thirdInsight = t('insightTipBalanced', { pct: mom7.pct });
+  }
+
+  const slumpNoteHtml = slump.hasData ? `
+    <div class="card card-tight" style="background:var(--accent-soft); border-color:rgba(124,140,255,0.3); display:flex; gap:10px; align-items:flex-start;">
+      <span style="color:var(--accent-ink); flex-shrink:0; margin-top:2px;">${ICONS.shield(18)}</span>
+      <div style="font-size:0.86rem; font-weight:650;">
+        ${esc(t('insightSlumpDetected', { day: formatWeekday(slump.slumpWeekdayIndex), rate: slump.slumpRate }))}
+      </div>
+    </div>
+  ` : '';
 
   el.innerHTML = `
     <div class="workspace-grid balanced">
@@ -88,7 +113,7 @@ export function renderPulseView(el) {
             <div class="kpi-tile">
               <div class="kpi-label">${esc(t('kpiCyclesBroken'))}</div>
               <div class="kpi-val">${s.metrics.cyclesBroken || 0}</div>
-              <div class="muted" style="font-size:0.74rem;">${s.metrics.totalCompleted || 0} ${esc(t('kpiCompletedTotal').toLowerCase())}</div>
+              <div class="muted" style="font-size:0.74rem;">${s.metrics.totalCompleted || 0} ${esc((s.metrics.totalCompleted || 0) === 1 ? t('kpiCompletedSingle') : t('kpiCompletedPlural'))}</div>
             </div>
           </div>
         </section>
@@ -109,10 +134,28 @@ export function renderPulseView(el) {
 
       <div class="workspace-col">
         <section class="card" style="display:flex; flex-direction:column; gap:12px;">
+          <div class="card-head" style="margin-bottom:0; flex-wrap:wrap;">
+            <div style="min-width:0;">
+              <h3 class="section-title" style="font-size:1.05rem;">${esc(t('constellationTitle'))}</h3>
+              <div class="muted" style="font-size:0.78rem; margin-top:2px;">${esc(t('constellationSub'))}</div>
+            </div>
+            <button type="button" class="btn btn-soft" style="min-height:36px; padding:0 12px; font-size:0.76rem;" id="constellation-play-btn">
+              ${ICONS.play(13)} <span>${esc(t('constellationPlayBtn'))}</span>
+            </button>
+          </div>
+          <div class="constellation-frame">
+            <canvas id="constellation-canvas" aria-label="${esc(t('constellationTitle'))}"></canvas>
+          </div>
+          <div id="constellation-readout" class="pill accent" style="align-self:flex-start; white-space:normal; font-size:0.74rem;">
+            ${esc(t('constellationEmptyStar'))}
+          </div>
+        </section>
+
+        <section class="card" style="display:flex; flex-direction:column; gap:12px;">
           <h3 class="section-title" style="font-size:1rem;">${esc(t('insightsTitle'))}</h3>
           <div class="card card-tight" style="background:var(--surface-subtle); display:flex; gap:10px; align-items:flex-start;">
             <span style="color:var(--mint-ink); flex-shrink:0; margin-top:2px;">${ICONS.focus(18)}</span>
-            <div style="font-size:0.88rem; font-weight:600;">${esc(peakText)}</div>
+            <div id="insight-peak-text" style="font-size:0.88rem; font-weight:600;">${esc(peakText)}</div>
           </div>
           <div class="card card-tight" style="background:var(--surface-subtle); display:flex; gap:10px; align-items:flex-start;">
             <span style="color:var(--warm-ink); flex-shrink:0; margin-top:2px;">${ICONS.rescue(18)}</span>
@@ -121,9 +164,10 @@ export function renderPulseView(el) {
           <div class="spotlight-card" style="padding:14px 16px;">
             <div style="display:flex; gap:10px; align-items:flex-start;">
               <span style="color:var(--accent-ink); flex-shrink:0; margin-top:2px;">${ICONS.guide(18)}</span>
-              <div style="font-size:0.88rem; font-weight:600; line-height:1.45;">${esc(t(tipKey))}</div>
+              <div id="insight-live-tip" style="font-size:0.88rem; font-weight:650; line-height:1.45;">${esc(thirdInsight)}</div>
             </div>
           </div>
+          ${slumpNoteHtml}
         </section>
 
         <section class="card" style="display:flex; flex-direction:column; gap:10px;">
@@ -146,6 +190,30 @@ export function renderPulseView(el) {
     </div>
   `;
 
+  const starReadout = el.querySelector('#constellation-readout');
+  const formatStar = (n) => n.isGhost
+    ? t('constellationEmptyStar')
+    : t('constellationStarInfo', { title: n.title, mins: formatDuration(n.mins), date: n.dateISO });
+
+  const nodes = mountConstellationCanvas(el.querySelector('#constellation-canvas'), {
+    onSelectStar: (n) => {
+      if (starReadout) starReadout.textContent = formatStar(n);
+    }
+  });
+  if (nodes?.length && starReadout) {
+    starReadout.textContent = formatStar(nodes[Math.min(runtime.selectedStarIndex || 0, nodes.length - 1)]);
+  }
+
+  const playBtn = el.querySelector('#constellation-play-btn');
+  playBtn?.addEventListener('click', () => {
+    const label = playBtn.querySelector('span');
+    if (label) label.textContent = t('constellationPlayingBtn');
+    playConstellationMelody(
+      (n) => { if (starReadout) starReadout.textContent = formatStar(n); },
+      () => { if (label) label.textContent = t('constellationPlayBtn'); }
+    );
+  });
+
   el.querySelectorAll('[data-matrix-date]').forEach(cell => {
     cell.addEventListener('click', () => {
       const iso = cell.dataset.matrixDate;
@@ -154,7 +222,7 @@ export function renderPulseView(el) {
       const readout = el.querySelector('#matrix-readout');
       if (readout) {
         readout.textContent = rec && (rec.completed > 0 || rec.focusMins > 0)
-          ? t('matrixDayInfo', { date: iso, done: rec.completed || 0, mins: rec.focusMins || 0 })
+          ? t('matrixDayInfo', { date: iso, done: rec.completed || 0, mins: formatDuration(rec.focusMins || 0) })
           : t('matrixDayEmpty', { date: iso });
       }
     });

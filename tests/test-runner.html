@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="description" content="Morvia Regression Test Suite" />
+  <meta name="apple-mobile-web-app-title" content="Morvia" />
+  <title>Morvia 2.0 — Regression Suite</title>
+  <style>
+    body { font-family: ui-monospace, Menlo, monospace; background: #0B1020; color: #F5F7FF; padding: 24px; line-height: 1.5; }
+    .pass { color: #4ED9AC; }
+    .fail { color: #F27C8D; font-weight: bold; }
+    #test-status { font-size: 1.25rem; font-weight: 800; margin-bottom: 14px; padding: 10px 14px; border-radius: 10px; background: #141B30; display: inline-block; }
+    ul { list-style: none; padding: 0; margin: 0; }
+    li { padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 0.88rem; }
+  </style>
+</head>
+<body>
+  <div id="test-status">RUNNING...</div>
+  <div id="test-summary" style="margin-bottom:14px; color:#B4BDD6;"></div>
+  <ul id="test-results"></ul>
+  <script type="module" src="./regression.js"></script>
+</body>
+</html>

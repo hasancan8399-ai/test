@@ -1,4 +1,4 @@
-/* MORVIA — RESPONSIVE LAYOUT SHELL */
+/* MORVIA 2.0 — RESPONSIVE LAYOUT SHELL */
 *, *::before, *::after {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
@@ -33,7 +33,7 @@ html, body {
 }
 
 body {
-  padding: calc(max(12px, var(--sat))) max(14px, var(--sar)) calc(104px + var(--sab)) max(14px, var(--sal));
+  padding: calc(max(12px, var(--sat))) max(14px, var(--sar)) calc(152px + var(--sab)) max(14px, var(--sal));
 }
 
 body.onboarding-active {
@@ -44,7 +44,7 @@ body.onboarding-active {
 
 .app-frame {
   width: 100%;
-  max-width: 720px;
+  max-width: 760px;
   margin: 0 auto;
 }
 
@@ -93,25 +93,27 @@ body.onboarding-active {
 .top-meta {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: 6px;
   margin-top: 2px;
   font-size: var(--text-xs);
   font-weight: 600;
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
 .top-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
 /* VIEW CONTAINERS */
 .view-pane {
   display: none;
-  animation: paneIn 0.28s var(--ease-out);
+  animation: paneIn 0.24s var(--ease-out);
 }
 
 .view-pane.active {
@@ -119,7 +121,7 @@ body.onboarding-active {
 }
 
 @keyframes paneIn {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -136,13 +138,13 @@ body.onboarding-active {
   gap: var(--sp-4);
 }
 
-/* MOBILE BOTTOM TAB BAR */
+/* MOBILE 5-TAB BOTTOM NAVIGATION (touch >= 44px even at 375px width) */
 .bottom-nav {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
   bottom: max(10px, var(--sab));
-  width: min(calc(100% - 20px), 520px);
+  width: min(calc(100% - 16px), 520px);
   background: var(--nav-bg);
   backdrop-filter: var(--backdrop);
   -webkit-backdrop-filter: var(--backdrop);
@@ -151,8 +153,8 @@ body.onboarding-active {
   border-radius: 26px;
   padding: 5px;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 2px;
   z-index: 900;
 }
 
@@ -161,6 +163,8 @@ body.onboarding-active {
   background: transparent;
   color: var(--ink-muted);
   min-height: 50px;
+  min-width: 0;
+  padding: 4px 2px;
   border-radius: 20px;
   display: flex;
   flex-direction: column;
@@ -168,9 +172,12 @@ body.onboarding-active {
   justify-content: center;
   gap: 3px;
   font-family: inherit;
-  font-size: 0.68rem;
+  font-size: 0.65rem;
   font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: color 0.18s ease, background 0.18s ease, transform 0.16s var(--ease-spring);
 }
 
@@ -183,17 +190,23 @@ body.onboarding-active {
   background: var(--accent-soft);
 }
 
-/* FLOATING PILL TOAST */
+/* FLOATING PILL TOAST — Zero Overlap Guarantee */
 .toast-host {
   position: fixed;
-  top: calc(max(12px, var(--sat)) + 4px);
   left: 50%;
   transform: translateX(-50%);
+  bottom: calc(80px + max(10px, var(--sab)));
+  top: auto;
   z-index: 4000;
   display: flex;
   justify-content: center;
   width: min(calc(100% - 28px), 440px);
   pointer-events: none;
+}
+
+body.sheet-open .toast-host {
+  top: calc(max(12px, var(--sat)) + 6px);
+  bottom: auto;
 }
 
 .toast-pill {
@@ -207,9 +220,9 @@ body.onboarding-active {
   background: var(--surface-solid);
   color: var(--ink);
   border: 1px solid var(--border-strong);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-lg);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 650;
   animation: toastIn 0.22s var(--ease-spring);
 }
 
@@ -228,20 +241,33 @@ body.onboarding-active {
 }
 
 @keyframes toastIn {
-  from { opacity: 0; transform: translateY(-10px) scale(0.96); }
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
   to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* TABLET (768px - 1023px) */
+@media (min-width: 768px) and (max-width: 1023px) {
+  body {
+    padding: 20px 24px 120px 24px;
+  }
+  .workspace-grid.tablet-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    align-items: start;
+  }
 }
 
 /* DESKTOP WORKSPACE (1024px+ / 1440x900) */
 @media (min-width: 1024px) {
   body {
-    padding: 24px 28px 40px 28px;
+    padding: 24px 28px 64px 28px;
   }
 
   .app-frame {
-    max-width: 1300px;
+    max-width: 1320px;
     display: grid;
-    grid-template-columns: 248px minmax(0, 1fr);
+    grid-template-columns: 252px minmax(0, 1fr);
     gap: 28px;
     align-items: start;
   }
@@ -280,6 +306,7 @@ body.onboarding-active {
     font-size: 0.72rem;
     color: var(--ink-muted);
     font-weight: 500;
+    line-height: 1.25;
   }
 
   .rail-nav {
@@ -322,6 +349,39 @@ body.onboarding-active {
     gap: 8px;
   }
 
+  .rail-cmdk {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-height: 38px;
+    padding: 0 12px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+    color: var(--ink-muted);
+    font-family: inherit;
+    font-size: var(--text-xs);
+    font-weight: 650;
+    cursor: pointer;
+    transition: background 0.16s ease, color 0.16s ease;
+  }
+
+  .rail-cmdk:hover {
+    background: var(--surface-hover);
+    color: var(--ink);
+  }
+
+  .rail-cmdk kbd {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    padding: 2px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+  }
+
   .rail-footer {
     display: flex;
     align-items: center;
@@ -340,12 +400,23 @@ body.onboarding-active {
     padding-bottom: var(--sp-5);
   }
 
-  .top-bar .brand-mark-row > span[aria-hidden="true"],
+  .top-bar .brand-mark-row > .top-brand-badge,
   .top-bar .top-actions {
-    display: none;
+    display: none !important;
   }
 
   .toast-host {
+    top: auto;
+    bottom: 24px;
+    right: 28px;
+    left: auto;
+    transform: none;
+    width: auto;
+    max-width: 400px;
+    justify-content: flex-end;
+  }
+
+  body.sheet-open .toast-host {
     top: auto;
     bottom: 24px;
   }
@@ -356,7 +427,7 @@ body.onboarding-active {
 
   .workspace-grid {
     display: grid;
-    grid-template-columns: 1.16fr 0.84fr;
+    grid-template-columns: 1.15fr 0.85fr;
     gap: 20px;
     align-items: start;
   }

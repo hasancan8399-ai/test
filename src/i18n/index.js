@@ -4,9 +4,19 @@ import { tr } from './tr.js';
 const DICTS = { en, tr };
 let currentLang = 'en';
 
+export function syncDocumentMeta() {
+  if (typeof document === 'undefined') return;
+  document.documentElement.lang = currentLang;
+  document.title = `${t('brandName')} — ${t('brandTag')}`;
+  const desc = document.querySelector('meta[name="description"]');
+  if (desc) desc.setAttribute('content', t('metaDescription'));
+  const appTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+  if (appTitle) appTitle.setAttribute('content', t('brandName'));
+}
+
 export function setLang(lang) {
   currentLang = lang === 'tr' ? 'tr' : 'en';
-  document.documentElement.lang = currentLang;
+  syncDocumentMeta();
   return currentLang;
 }
 
@@ -44,4 +54,10 @@ export function formatClock(totalMins) {
   const hh = Math.floor(m / 60);
   const mm = m % 60;
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+export function formatWeekday(dayIdx, lang = currentLang) {
+  const base = new Date(2024, 0, 7 + ((dayIdx % 7) + 7) % 7); // Sunday = 0
+  const locale = lang === 'tr' ? 'tr-TR' : 'en-US';
+  return new Intl.DateTimeFormat(locale, { weekday: 'long' }).format(base);
 }
