@@ -24,6 +24,8 @@ BANNED_TR_PHRASES = [
     "dkdk",
     "günün {done}’inde",
     "bloktan {done}’i",
+    "Ateşlemek için",
+    "sadece fiziktir",
 ]
 COPY_ITEMS = ["index.html", "404.html", "manifest.webmanifest", "sw.js", "icons", "src"]
 

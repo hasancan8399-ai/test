@@ -516,3 +516,25 @@ export function generateFutureCardPNG() {
 
   return canvas.toDataURL('image/png');
 }
+
+let lastFutureBlobUrl = null;
+
+/**
+ * Non-blocking async Future Card generator: yields frame 1 so the modal opens instantly.
+ */
+export function generateFutureCardAsync() {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => {
+      try {
+        if (lastFutureBlobUrl) {
+          URL.revokeObjectURL(lastFutureBlobUrl);
+          lastFutureBlobUrl = null;
+        }
+        const dataUrl = generateFutureCardPNG();
+        resolve({ url: dataUrl, isDataUrl: true });
+      } catch {
+        resolve({ url: '', isDataUrl: false });
+      }
+    });
+  });
+}

@@ -110,19 +110,22 @@ body.onboarding-active {
   flex-shrink: 0;
 }
 
-/* VIEW CONTAINERS */
+/* VIEW CONTAINERS — Zero-Flicker Architecture */
 .view-pane {
   display: none;
-  animation: paneIn 0.24s var(--ease-out);
 }
 
 .view-pane.active {
   display: block;
 }
 
-@keyframes paneIn {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+.view-pane.active.route-transition {
+  animation: routeSlide 0.15s var(--ease-out);
+}
+
+@keyframes routeSlide {
+  from { opacity: 0.92; transform: translate3d(0, 4px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 .workspace-grid {

@@ -447,14 +447,21 @@ function renderChrome() {
   }
 }
 
+let lastActiveTab = runtime.activeTab;
+
 function renderAll() {
   syncDocumentMeta();
+  const routeChanged = runtime.activeTab !== lastActiveTab;
+  const prevScrollY = window.scrollY;
+  lastActiveTab = runtime.activeTab;
+
   const obHost = document.getElementById('onboarding-host');
   const frame = document.getElementById('app-frame');
   const bottomNav = document.getElementById('bottom-nav');
 
   if (!runtime.state.preferences.onboardingCompleted) {
     stopHorizonCanvas();
+    stopConstellationCanvas();
     if (frame) frame.classList.add('hidden');
     if (bottomNav) bottomNav.classList.add('hidden');
     renderOnboarding(obHost, {
@@ -492,7 +499,17 @@ function renderAll() {
   views.pulse?.setAttribute('aria-label', t('navPulse'));
 
   Object.entries(views).forEach(([k, node]) => {
-    if (node) node.classList.toggle('active', k === runtime.activeTab);
+    if (!node) return;
+    const isTarget = k === runtime.activeTab;
+    node.classList.toggle('active', isTarget);
+    if (!isTarget) {
+      node.classList.remove('route-transition');
+    } else if (routeChanged) {
+      node.classList.remove('route-transition');
+      void node.offsetWidth;
+      node.classList.add('route-transition');
+      node.addEventListener('animationend', () => node.classList.remove('route-transition'), { once: true });
+    }
   });
 
   if (runtime.activeTab === 'horizon') {
@@ -508,14 +525,26 @@ function renderAll() {
   if (runtime.activeTab === 'now') renderNowView(views.now, callbacks);
   if (runtime.activeTab === 'day') renderDayView(views.day, callbacks);
   if (runtime.activeTab === 'circle') renderCircleView(views.circle, callbacks);
+
+  if (!routeChanged && prevScrollY > 0) {
+    window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+  }
 }
+
+// Universal capture-phase Escape dismissal (works even inside focused Cmd+K / textarea inputs)
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    const bd = document.getElementById('sheet-backdrop');
+    if (bd?.classList.contains('open')) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeSheet();
+    }
+  }
+}, true);
 
 // Global keyboard shortcuts (Power-user Desktop polish)
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    closeSheet();
-    return;
-  }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     if (runtime.state.preferences.onboardingCompleted) callbacks.openCommandPalette();

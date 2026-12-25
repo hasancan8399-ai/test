@@ -13,10 +13,10 @@ import {
 } from '../core/state.js';
 import { storage, downloadBackup } from '../core/storage.js';
 import { audio } from '../core/audio.js';
-import { askMorviaGuide, parseBrainDump, recalibrateRemainingDay, sliceIntoMicroSteps } from '../core/intelligence.js';
+import { askMorviaGuide, GEMINI_MODELS, parseBrainDump, recalibrateRemainingDay, sliceIntoMicroSteps, testCloudConnection } from '../core/intelligence.js';
 import { getLang, setLang, t, formatClock, formatDuration } from '../i18n/index.js';
 import { ICONS } from './icons.js';
-import { generateFutureCardPNG } from './horizon-canvas.js';
+import { generateFutureCardAsync } from './horizon-canvas.js';
 
 const WAKE_SLOTS = [330, 360, 390, 420, 450, 480, 510, 540, 570, 600]; // 05:30 .. 10:00 every 30m
 const WIND_SLOTS = [1200, 1230, 1260, 1290, 1320, 1350, 1380, 1410]; // 20:00 .. 23:30 every 30m
@@ -53,6 +53,7 @@ export function showToast(message, actionLabel, onAction, duration = 3600) {
 
 let breathTimer = null;
 let activeRecognition = null;
+let priorFocusEl = null;
 
 export function closeSheet() {
   if (breathTimer) {
@@ -75,6 +76,10 @@ export function closeSheet() {
     clearInterval(runtime.timer.intervalId);
     runtime.timer.intervalId = null;
     runtime.timer.running = false;
+  }
+  if (priorFocusEl && typeof priorFocusEl.focus === 'function' && document.contains(priorFocusEl)) {
+    try { priorFocusEl.focus({ preventScroll: true }); } catch {}
+    priorFocusEl = null;
   }
 }
 
@@ -106,6 +111,9 @@ function openShell(html, ariaLabel = '') {
     return existingPanel;
   }
 
+  if (!alreadyOpen) {
+    priorFocusEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
   backdrop.classList.remove('no-anim');
   backdrop.innerHTML = `
     <div class="sheet-panel" role="dialog" aria-modal="true" aria-label="${esc(ariaLabel)}">
@@ -132,12 +140,12 @@ function renderCustomTimePicker(prefix, selectedMins, hoursList) {
   const nearestM = minsOpts.reduce((best, cur) => Math.abs(cur - m) < Math.abs(best - m) ? cur : best, 0);
   return `
     <div style="display:flex; flex-direction:column; gap:8px;">
-      <div class="picker-grid" role="group">
+      <div class="time-grid-6" role="group">
         ${hoursList.map(hr => `
           <button type="button" class="picker-pill ${hr === h ? 'active' : ''}" data-${prefix}-hour="${hr}">${String(hr).padStart(2, '0')}</button>
         `).join('')}
       </div>
-      <div class="picker-grid" role="group">
+      <div class="time-grid-4" role="group">
         ${minsOpts.map(mn => `
           <button type="button" class="picker-pill ${mn === nearestM ? 'active' : ''}" data-${prefix}-min="${mn}">:${String(mn).padStart(2, '0')}</button>
         `).join('')}
@@ -629,10 +637,10 @@ export function openShutdownSheet(cb) {
 }
 
 /* =====================================================================
-   SHAREABLE FUTURE CARD PNG SHEET
+   SHAREABLE FUTURE CARD PNG SHEET — Instant Frame-1 Zero-Jank Async Render
    ===================================================================== */
 export function openFutureCardSheet() {
-  const dataUrl = generateFutureCardPNG();
+  let resolvedUrl = '';
   const panel = openShell(`
     <div class="sheet-head">
       <div>
@@ -642,25 +650,43 @@ export function openFutureCardSheet() {
       <button type="button" class="icon-btn" style="width:40px; height:40px;" data-sheet-close aria-label="${esc(t('close'))}">${ICONS.close(18)}</button>
     </div>
     <p class="muted" style="margin:0 0 14px 0; font-size:0.84rem;">${esc(t('futureCardSub'))}</p>
-    <img id="future-card-img" class="future-card-preview" src="${dataUrl}" alt="${esc(t('futureCardTitle'))}" />
+    <div id="future-card-slot">
+      <div class="future-card-skeleton">${esc(t('futureCardRendering'))}</div>
+    </div>
     <div style="display:flex; gap:8px; margin-top:16px;">
-      <button type="button" class="btn btn-primary btn-lg" style="flex:1;" id="fc-download">${ICONS.download(17)} ${esc(t('download'))}</button>
-      ${typeof navigator !== 'undefined' && navigator.share ? `<button type="button" class="btn btn-soft btn-lg" id="fc-share">${ICONS.share(17)} ${esc(t('share'))}</button>` : ''}
+      <button type="button" class="btn btn-primary btn-lg" style="flex:1;" id="fc-download" disabled>${ICONS.download(17)} ${esc(t('download'))}</button>
+      ${typeof navigator !== 'undefined' && navigator.share ? `<button type="button" class="btn btn-soft btn-lg" id="fc-share" disabled>${ICONS.share(17)} ${esc(t('share'))}</button>` : ''}
     </div>
   `, t('futureCardTitle'));
   if (!panel) return;
 
-  panel.querySelector('#fc-download')?.addEventListener('click', () => {
+  const dlBtn = panel.querySelector('#fc-download');
+  const shBtn = panel.querySelector('#fc-share');
+  const slot = panel.querySelector('#future-card-slot');
+
+  generateFutureCardAsync().then(({ url }) => {
+    if (!url || !document.body.contains(panel)) return;
+    resolvedUrl = url;
+    if (slot) {
+      slot.innerHTML = `<img id="future-card-img" class="future-card-preview" src="${url}" alt="${esc(t('futureCardTitle'))}" />`;
+    }
+    if (dlBtn) dlBtn.disabled = false;
+    if (shBtn) shBtn.disabled = false;
+  });
+
+  dlBtn?.addEventListener('click', () => {
+    if (!resolvedUrl) return;
     const a = document.createElement('a');
-    a.href = dataUrl;
+    a.href = resolvedUrl;
     a.download = `morvia-future-${todayISO()}.png`;
     a.click();
     showToast(t('futureCardSavedToast'));
   });
 
-  panel.querySelector('#fc-share')?.addEventListener('click', async () => {
+  shBtn?.addEventListener('click', async () => {
+    if (!resolvedUrl) return;
     try {
-      const res = await fetch(dataUrl);
+      const res = await fetch(resolvedUrl);
       const blob = await res.blob();
       const file = new File([blob], `morvia-future-${todayISO()}.png`, { type: 'image/png' });
       await navigator.share({ title: t('brandName'), text: t('brandTag'), files: [file] });
@@ -1155,11 +1181,18 @@ export function openGuideSheet(cb) {
   const draw = () => {
     const msgs = s.guideMessages;
     const plan = runtime.guidePendingPlan;
+    const hasCloudKey = s.aiConfig.provider !== 'local' && !!s.aiConfig.apiKey?.trim();
+    const provName = s.aiConfig.provider === 'gemini' ? 'Gemini' : 'OpenAI';
+    const modName = s.aiConfig.model || 'gemini-4-hydrogen';
+    const guideSubHtml = hasCloudKey
+      ? `<span class="pill ${s.aiConfig.status === 'connected' ? 'mint' : 'accent'}" style="padding:2px 8px; font-size:0.68rem; margin-top:3px;">${esc(t(s.aiConfig.status === 'connected' ? 'guideSubConnected' : 'guideSubConfigured', { provider: provName, model: modName }))}</span>`
+      : `<div class="muted" style="font-size:0.76rem;">${esc(t('guideSub'))}</div>`;
+
     const panel = openShell(`
       <div class="sheet-head">
-        <div>
+        <div style="min-width:0;">
           <div class="eyebrow" style="color:var(--accent-ink);">${esc(t('guideTitle'))}</div>
-          <div class="muted" style="font-size:0.76rem;">${esc(t('guideSub'))}</div>
+          <div id="guide-dynamic-sub">${guideSubHtml}</div>
         </div>
         <button type="button" class="icon-btn" style="width:40px; height:40px;" data-sheet-close aria-label="${esc(t('close'))}">${ICONS.close(18)}</button>
       </div>
@@ -1171,7 +1204,7 @@ export function openGuideSheet(cb) {
           <div class="guide-bubble assistant">${esc(t('guideWelcome'))}</div>
         `}
         ${plan && plan.length ? `
-          <div class="card card-tight" style="background:var(--accent-soft); border-color:var(--accent); display:flex; flex-direction:column; gap:8px;">
+          <div class="card card-tight guide-plan-card" style="background:var(--accent-soft); border-color:var(--accent); display:flex; flex-direction:column; gap:8px;">
             <div style="font-size:0.82rem; font-weight:750;">${esc(t('guidePlanReady', { count: plan.length }))}</div>
             ${plan.map(b => `
               <div style="display:flex; justify-content:space-between; font-size:0.8rem; gap:8px;">
@@ -1193,9 +1226,9 @@ export function openGuideSheet(cb) {
         ].map(chip => `<button type="button" class="chip chip-sm" data-guide-chip="${esc(chip)}">${esc(chip)}</button>`).join('')}
       </div>
 
-      <form id="guide-form" style="display:flex; gap:8px; align-items:center;">
-        <input id="guide-input" class="input" type="text" maxlength="240" placeholder="${esc(t('guidePlaceholder'))}" />
-        <button type="submit" class="btn btn-primary" style="flex-shrink:0;" aria-label="${esc(t('send'))}">${ICONS.send(17)}</button>
+      <form id="guide-form" style="display:flex; gap:8px; align-items:flex-end;">
+        <textarea id="guide-input" class="input" rows="1" maxlength="320" style="min-height:46px; max-height:110px; resize:none; line-height:1.35;" placeholder="${esc(t('guidePlaceholder'))}"></textarea>
+        <button type="submit" class="btn btn-primary" style="flex-shrink:0; min-height:46px;" aria-label="${esc(t('send'))}">${ICONS.send(17)}</button>
       </form>
     `, t('guideTitle'));
     if (!panel) return;
@@ -1217,10 +1250,17 @@ export function openGuideSheet(cb) {
       draw();
     };
 
+    const inpEl = panel.querySelector('#guide-input');
+    inpEl?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        if (inpEl.value.trim()) sendPrompt(inpEl.value);
+      }
+    });
+
     panel.querySelector('#guide-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
-      const inp = panel.querySelector('#guide-input');
-      if (inp?.value.trim()) sendPrompt(inp.value);
+      if (inpEl?.value.trim()) sendPrompt(inpEl.value);
     });
     panel.querySelectorAll('[data-guide-chip]').forEach(btn => {
       btn.addEventListener('click', () => sendPrompt(btn.dataset.guideChip));
@@ -1291,13 +1331,13 @@ export function openSettingsSheet(cb) {
         </div>
         <div>
           <div class="eyebrow" style="margin-bottom:6px;">${esc(t('setWake'))} · <span id="set-wake-label" style="color:var(--accent-ink);">${esc(formatClock(s.profile.wakeMins))}</span></div>
-          <div class="picker-grid">
+          <div class="time-grid-5" role="group">
             ${WAKE_SLOTS.map(mins => `<button type="button" class="picker-pill ${s.profile.wakeMins === mins ? 'active' : ''}" data-set-wake="${mins}">${esc(formatClock(mins))}</button>`).join('')}
           </div>
         </div>
         <div>
           <div class="eyebrow" style="margin-bottom:6px;">${esc(t('setWindDown'))} · <span id="set-wind-label" style="color:var(--accent-ink);">${esc(formatClock(s.profile.windDownMins))}</span></div>
-          <div class="picker-grid">
+          <div class="time-grid-4" role="group">
             ${WIND_SLOTS.map(mins => `<button type="button" class="picker-pill ${s.profile.windDownMins === mins ? 'active' : ''}" data-set-wind="${mins}">${esc(formatClock(mins))}</button>`).join('')}
           </div>
         </div>
@@ -1312,9 +1352,26 @@ export function openSettingsSheet(cb) {
           <button type="button" class="seg-btn ${s.aiConfig.provider === 'openai' ? 'active' : ''}" style="flex:1;" data-ai-prov="openai">${esc(t('setAiOpenAI'))}</button>
         </div>
         ${s.aiConfig.provider !== 'local' ? `
-          <input id="ai-model" class="input" type="text" placeholder="${esc(t('setAiModel'))}" value="${esc(s.aiConfig.model)}" />
+          ${s.aiConfig.provider === 'gemini' ? `
+            <div>
+              <div class="eyebrow" style="margin-bottom:6px;">${esc(t('aiModelSelectLabel'))}</div>
+              <div class="ai-model-grid">
+                ${GEMINI_MODELS.map(m => `
+                  <button type="button" class="ai-model-chip ${s.aiConfig.model === m.id ? 'active' : ''}" data-ai-model-chip="${esc(m.id)}">
+                    <span class="ai-model-id">${esc(m.id)}</span>
+                    <span class="ai-model-tier">${esc(t(m.badgeKey))}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+          <input id="ai-model" class="input" type="text" placeholder="${esc(t('aiCustomModelPlaceholder'))}" value="${esc(s.aiConfig.model)}" />
           ${s.aiConfig.provider === 'openai' ? `<input id="ai-endpoint" class="input" type="url" placeholder="${esc(t('setAiEndpoint'))}" value="${esc(s.aiConfig.endpoint)}" />` : ''}
-          <input id="ai-key" class="input" type="password" placeholder="${esc(t('setAiKey'))}" value="${esc(s.aiConfig.apiKey)}" autocomplete="off" />
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <input id="ai-key" class="input" style="flex:1 1 180px;" type="password" placeholder="${esc(t('setAiKey'))}" value="${esc(s.aiConfig.apiKey)}" autocomplete="off" />
+            <button type="button" class="btn btn-soft" style="flex-shrink:0;" id="ai-test-btn">${esc(t('aiTestBtn'))}</button>
+          </div>
+          <div id="ai-test-status" class="ai-status-badge ${s.aiConfig.status === 'connected' ? 'ok' : s.aiConfig.status === 'error' ? 'err' : 'hidden'}">${esc(s.aiConfig.statusDetail || '')}</div>
         ` : ''}
       </div>
 
@@ -1404,9 +1461,42 @@ export function openSettingsSheet(cb) {
         draw();
       });
     });
-    panel.querySelector('#ai-model')?.addEventListener('input', (e) => { s.aiConfig.model = e.target.value.trim(); persist(); });
+    panel.querySelectorAll('[data-ai-model-chip]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        s.aiConfig.model = btn.dataset.aiModelChip;
+        s.aiConfig.status = 'untested';
+        s.aiConfig.statusDetail = '';
+        persist();
+        draw();
+      });
+    });
+    panel.querySelector('#ai-model')?.addEventListener('input', (e) => {
+      s.aiConfig.model = e.target.value.trim();
+      s.aiConfig.status = 'untested';
+      s.aiConfig.statusDetail = '';
+      persist();
+    });
     panel.querySelector('#ai-endpoint')?.addEventListener('input', (e) => { s.aiConfig.endpoint = e.target.value.trim(); persist(); });
-    panel.querySelector('#ai-key')?.addEventListener('input', (e) => { s.aiConfig.apiKey = e.target.value.trim(); persist(); });
+    panel.querySelector('#ai-key')?.addEventListener('input', (e) => {
+      s.aiConfig.apiKey = e.target.value.trim();
+      s.aiConfig.status = 'untested';
+      s.aiConfig.statusDetail = '';
+      persist();
+    });
+    panel.querySelector('#ai-test-btn')?.addEventListener('click', async () => {
+      const btn = panel.querySelector('#ai-test-btn');
+      const badge = panel.querySelector('#ai-test-status');
+      if (btn) { btn.disabled = true; btn.textContent = t('aiTestingBtn'); }
+      const res = await testCloudConnection(s.aiConfig, getLang());
+      s.aiConfig.status = res.ok ? 'connected' : 'error';
+      s.aiConfig.statusDetail = res.message;
+      persist();
+      if (btn) { btn.disabled = false; btn.textContent = t('aiTestBtn'); }
+      if (badge) {
+        badge.className = `ai-status-badge ${res.ok ? 'ok' : 'err'}`;
+        badge.textContent = res.message;
+      }
+    });
 
     panel.querySelector('#set-load-sample')?.addEventListener('click', () => {
       closeSheet();

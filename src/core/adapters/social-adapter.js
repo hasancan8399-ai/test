@@ -175,6 +175,36 @@ function getCleanBaseUrl(href) {
   }
 }
 
+/**
+ * Deterministic single-source-of-truth 7-day peer momentum score.
+ * Guarantees 1v1 Duel and Weekly Momentum League ALWAYS show identical numbers.
+ */
+export function computePeerMomentumScore(friend) {
+  return Math.max(0, Math.round(Number(friend?.base7dPts) || 0));
+}
+
+export function getDuelSnapshot(state) {
+  const userPts = computeUserMomentumScore(state);
+  const duel = state?.social?.activeDuel || {};
+  const friends = state?.social?.friends || [];
+  const opp = friends.find(f => f.id === duel.opponentId) || friends[0] || null;
+  const opponentPts = opp ? computePeerMomentumScore(opp) : Math.max(0, Math.round(Number(duel.opponentPts) || 0));
+  const targetPts = Math.max(60, Math.round(Number(duel.targetPts) || 180));
+  const userPct = Math.min(100, Math.round((userPts / targetPts) * 100));
+  const oppPct = Math.min(100, Math.round((opponentPts / targetPts) * 100));
+  return {
+    opponentId: opp ? opp.id : (duel.opponentId || ''),
+    opponentName: opp ? opp.name : (duel.opponentName || 'Friend'),
+    opponentHandle: opp ? opp.handle : (duel.opponentHandle || 'friend'),
+    userPts,
+    opponentPts,
+    targetPts,
+    userPct,
+    oppPct,
+    goalReached: userPts >= targetPts
+  };
+}
+
 export const socialAdapter = {
   createInviteUrl(baseHref, state) {
     const base = getCleanBaseUrl(baseHref);
@@ -294,13 +324,14 @@ export const socialAdapter = {
     if (!f) return null;
     const today = new Date();
     const iso = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().split('T')[0];
+    const oppPts = computePeerMomentumScore(f);
     state.social.activeDuel = {
       opponentId: f.id,
       opponentName: f.name,
       opponentHandle: f.handle,
       startDate: iso,
-      targetPts: Math.max(150, f.base7dPts + 35),
-      opponentPts: Math.round(f.base7dPts * 0.72),
+      targetPts: Math.max(150, oppPts + 35),
+      opponentPts: oppPts,
       userBonusPts: 0
     };
     return state.social.activeDuel;
@@ -329,12 +360,12 @@ export const socialAdapter = {
       pts: userPts,
       isYou: true
     };
-    const rows = (state?.social?.friends || []).map((f, i) => ({
+    const rows = (state?.social?.friends || []).map((f) => ({
       id: f.id,
       name: f.name,
       handle: f.handle,
       accent: f.accent,
-      pts: Math.round(f.base7dPts + ((new Date().getDate() + i * 3) % 14)),
+      pts: computePeerMomentumScore(f),
       isYou: false
     }));
     return [userRow, ...rows].sort((a, b) => b.pts - a.pts);
@@ -356,5 +387,7 @@ export const socialAdapter = {
     return { userBlocks, peerBlocks, total, target, pct: Math.round((total / target) * 100) };
   },
 
-  computeUserMomentumScore
+  computeUserMomentumScore,
+  computePeerMomentumScore,
+  getDuelSnapshot
 };

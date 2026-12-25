@@ -1,9 +1,21 @@
 import { runtime, uid, nowMins, todayISO, getTodayBlocks } from './state.js';
-import { getLang, formatClock } from '../i18n/index.js';
+import { getLang, formatClock, t } from '../i18n/index.js';
+
+/**
+ * Curated current Gemini API models (default: gemini-4-hydrogen, supporting Free & Paid).
+ */
+export const GEMINI_MODELS = [
+  { id: 'gemini-4-hydrogen', tier: 'free', badgeKey: 'aiTierFreePaid' },
+  { id: 'gemini-3.5-flash-lite', tier: 'free', badgeKey: 'aiTierFastest' },
+  { id: 'gemini-3.8-flash', tier: 'free', badgeKey: 'aiTierFlash' },
+  { id: 'gemini-helium', tier: 'free', badgeKey: 'aiTierGeneral' },
+  { id: 'gemini-4-neon', tier: 'paid', badgeKey: 'aiTierPaid' },
+  { id: 'gemini-4-carbon', tier: 'paid', badgeKey: 'aiTierPaid' }
+];
 
 function cleanTopicSnippet(raw) {
   const cleaned = String(raw || '')
-    .replace(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/g, ' ')
+    .replace(/\b([01]?\d|2[0-3])[:.]([0-5]\d)(?:['’]?[a-zA-ZçğıöşüÇĞİÖŞÜ]{1,4})?\b/g, ' ')
     .replace(/\b\d{1,2}\s*(am|pm)\b/gi, ' ')
     .replace(/#[a-zA-ZçğıöşüÇĞİÖŞÜ0-9_-]+/g, ' ')
     .replace(/\s+/g, ' ')
@@ -23,8 +35,8 @@ export function parseNaturalInput(raw) {
   let durationMins = 30;
   let pillar = 'work';
 
-  // Extract time HH:MM
-  const tm = text.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
+  // Extract time HH:MM (including optional Turkish suffix like 15:00'te / 14:30'da)
+  const tm = text.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)(?:['’]?[a-zA-ZçğıöşüÇĞİÖŞÜ]{1,4})?\b/i);
   if (tm) {
     startMins = Number(tm[1]) * 60 + Number(tm[2]);
     text = text.replace(tm[0], ' ');
@@ -62,7 +74,7 @@ export function parseNaturalInput(raw) {
     else pillar = 'work';
     text = text.replace(tag[0], ' ');
   } else {
-    if (/(walk|run|gym|workout|stretch|yoga|water|lunch|meal|sleep|meditat|yürüyüş|spor|egzersiz|koşu|yemek|dinlen|uyku|su|esneme)/i.test(text)) pillar = 'vitality';
+    if (/(walk|run|gym|workout|stretch|yoga|water|lunch|meal|sleep|meditat|yürüyüş|yürümek|spor|egzersiz|koşu|koşmak|yemek|dinlen|uyku|su|esneme)/i.test(text)) pillar = 'vitality';
     else if (/(read|study|learn|course|practice|book|exam|kitap|oku|ders|sınav|öğren|ingilizce|pratik)/i.test(text)) pillar = 'growth';
     else if (/(email|inbox|bank|bill|tax|clean|tidy|grocer|shop|call|dentist|fatura|vergi|temiz|toparla|alışveriş|ev|randevu|e-posta|dişçi|ara\b)/i.test(text)) pillar = 'life';
   }
@@ -73,7 +85,6 @@ export function parseNaturalInput(raw) {
 
 /**
  * Context-aware 2-minute micro-step slicer (14+ categories + dynamic topic interpolation).
- * Never emits a stale generic placeholder for real user tasks!
  */
 export function sliceIntoMicroSteps(title, lang = getLang()) {
   const raw = String(title || '').trim();
@@ -81,7 +92,6 @@ export function sliceIntoMicroSteps(title, lang = getLang()) {
   const isTr = lang === 'tr';
   const topic = cleanTopicSnippet(raw) || (isTr ? 'bu iş' : 'this task');
 
-  // 1. Presentations / Slides / Pitch / Deck
   if (/(slide|present|pitch|deck|keynote|powerpoint|sunum|slayt|sunuş)/.test(q)) {
     return isTr
       ? [
@@ -96,7 +106,6 @@ export function sliceIntoMicroSteps(title, lang = getLang()) {
         ];
   }
 
-  // 2. Email / Reply / Message / Call
   if (/(email|mail|reply|respond|message|dm|text|call|phone|dentist|doctor|reach out|e-posta|mesaj|yanıtla|cevapla|ara\b|telefon|dişçi|doktor|randevu)/.test(q)) {
     return isTr
       ? [
@@ -111,7 +120,6 @@ export function sliceIntoMicroSteps(title, lang = getLang()) {
         ];
   }
 
-  // 3. Writing / Docs / Reports / Proposals / Blog
   if (/(write|draft|report|essay|proposal|article|doc|brief|spec|blog|yaz|taslak|rapor|makale|teklif|metin|döküman)/.test(q)) {
     return isTr
       ? [
@@ -126,7 +134,6 @@ export function sliceIntoMicroSteps(title, lang = getLang()) {
         ];
   }
 
-  // 4. Coding / Engineering / Bug / Deploy
   if (/(code|build|fix|bug|app|feature|deploy|refactor|test|api|script|repo|kod|uygulama|hata|geliştir|test|yayınla|sunucu)/.test(q)) {
     return isTr
       ? [
@@ -141,7 +148,6 @@ export function sliceIntoMicroSteps(title, lang = getLang()) {
         ];
   }
 
-  // 5. Design / Figma / Video / Edit / Creative
   if (/(design|figma|mockup|wireframe|sketch|video|edit|record|photo|thumbnail|tasarla|tasarım|çizim|kurgu|video|kayıt|kapak|görsel)/.test(q)) {
     return isTr
       ? [
@@ -156,7 +162,6 @@ export function sliceIntoMicroSteps(title, lang = getLang()) {
         ];
   }
 
-  // 6. Reading / Study / Exam / Course / Language
   if (/(read|study|learn|book|course|exam|lecture|chapter|lesson|quiz|kitap|oku|ders|sınav|çalış|öğren|kurs|bölüm|ingilizce)/.test(q)) {
     return isTr
       ? [
@@ -171,7 +176,6 @@ export function sliceIntoMicroSteps(title, lang = getLang()) {
         ];
   }
 
-  // 7. Finance / Bills / Taxes / Budget / Admin
   if (/(pay|bill|tax|invoice|bank|budget|expense|form|admin|fatura|ödeme|vergi|banka|bütçe|masraf|başvuru|evrak)/.test(q)) {
     return isTr
       ? [
@@ -186,8 +190,7 @@ export function sliceIntoMicroSteps(title, lang = getLang()) {
         ];
   }
 
-  // 8. Movement / Walk / Gym / Run / Stretch / Yoga
-  if (/(walk|run|gym|workout|exercise|stretch|yoga|bike|swim|yürüyüş|spor|egzersiz|koşu|antrenman|esneme|bisiklet|yüzme)/.test(q)) {
+  if (/(walk|run|gym|workout|exercise|stretch|yoga|bike|swim|yürüyüş|yürümek|spor|egzersiz|koşu|koşmak|antrenman|esneme|bisiklet|yüzme)/.test(q)) {
     return isTr
       ? [
           `“${topic}” için ayakkabını/kıyafetini giy ve suyunu yanına al`,
@@ -201,7 +204,6 @@ export function sliceIntoMicroSteps(title, lang = getLang()) {
         ];
   }
 
-  // 9. Home / Clean / Organize / Tidy / Laundry / Pack
   if (/(clean|organize|tidy|desk|room|laundry|dishes|pack|declutter|temiz|düzen|masa|oda|toparla|çamaşır|bulaşık|bavul|dolap)/.test(q)) {
     return isTr
       ? [
@@ -216,7 +218,6 @@ export function sliceIntoMicroSteps(title, lang = getLang()) {
         ];
   }
 
-  // 10. Meetings / Prep / Agenda / Interview
   if (/(meeting|sync|agenda|interview|review|1:1|standup|toplantı|görüşme|mülakat|gündem|değerlendirme)/.test(q)) {
     return isTr
       ? [
@@ -231,7 +232,6 @@ export function sliceIntoMicroSteps(title, lang = getLang()) {
         ];
   }
 
-  // 11. Shopping / Groceries / Cooking / Errands
   if (/(buy|shop|grocer|cook|meal|order|errand|market|alışveriş|yemek|mutfak|sipariş|hazırla)/.test(q)) {
     return isTr
       ? [
@@ -246,7 +246,6 @@ export function sliceIntoMicroSteps(title, lang = getLang()) {
         ];
   }
 
-  // 12. Career / Resume / Portfolio / Job
   if (/(resume|cv|portfolio|job|linkedin|apply|özgeçmiş|portfolyo|iş başvurusu|kariyer)/.test(q)) {
     return isTr
       ? [
@@ -261,7 +260,6 @@ export function sliceIntoMicroSteps(title, lang = getLang()) {
         ];
   }
 
-  // 13. Music / Practice / Art / Craft
   if (/(practice|guitar|piano|draw|paint|sketch|music|pratik|gitar|piyano|resim|müzik)/.test(q)) {
     return isTr
       ? [
@@ -276,7 +274,6 @@ export function sliceIntoMicroSteps(title, lang = getLang()) {
         ];
   }
 
-  // 14. Dynamic topic-aware fallback (never generic boilerplate!)
   return isTr
     ? [
         `“${topic}” için gereken ilk aracı aç ve bildirimleri sessize al`,
@@ -290,9 +287,87 @@ export function sliceIntoMicroSteps(title, lang = getLang()) {
       ];
 }
 
+function capitalizeTr(str, isTr) {
+  const s = String(str || '').trim();
+  if (!s) return '';
+  const first = isTr ? s.charAt(0).toLocaleUpperCase('tr-TR') : s.charAt(0).toUpperCase();
+  return first + s.slice(1);
+}
+
+/**
+ * Clean morphological title extractor for Turkish & English Brain Dump clauses.
+ * Turns "sunumu bitirmeliyim" -> "Sunumu bitir", "15:00'te toplantım var" -> "Toplantı",
+ * "akşam yürümek istiyorum" -> "Akşam yürüyüşü" (NEVER truncated "Sunumu"!).
+ */
+function cleanBrainDumpActionTitle(rawClause, timeHints, isTr) {
+  let s = String(rawClause || '')
+    .replace(/\s+/g, ' ')
+    .replace(/^[·,\-–:]+|[·,\-–:]+$/g, '')
+    .trim();
+  if (!s) return '';
+
+  if (isTr) {
+    // 1. Possessive event/appointment nouns ("toplantım var", "dişçi randevum var", etc.)
+    const lower = s.toLocaleLowerCase('tr-TR');
+    if (/(dişçi|doktor)\s+randevu(?:m|su)?\s*(?:var|olacak)?/i.test(lower)) {
+      return /(dişçi)/i.test(lower) ? 'Dişçi randevusu' : 'Doktor randevusu';
+    }
+    if (/\btoplantı(?:m)?\s*(?:var|olacak)?$/i.test(lower)) return 'Toplantı';
+    if (/\brandevu(?:m)?\s*(?:var|olacak)?$/i.test(lower)) return 'Randevu';
+    if (/\bders(?:im)?\s*(?:var|olacak)?$/i.test(lower)) return 'Ders';
+    if (/\bgörüşme(?:m)?\s*(?:var|olacak)?$/i.test(lower)) return 'Görüşme';
+    if (/\bsınav(?:ım)?\s*(?:var|olacak)?$/i.test(lower)) return 'Sınav';
+
+    // 2. Idiomatic walk / run expressions
+    if (/(yürümek|yürüyüş\s*yapmak|yürüyüş)\s*(?:istiyorum|lazım|yapmalıyım|gerek(?:iyor)?)?/i.test(lower)) {
+      if (timeHints.evening) return 'Akşam yürüyüşü';
+      if (timeHints.morning) return 'Sabah yürüyüşü';
+      if (timeHints.noon) return 'Öğle yürüyüşü';
+      return 'Tempolu yürüyüş';
+    }
+    if (/(koşmak|koşu\s*yapmak|koşu)\s*(?:istiyorum|lazım|yapmalıyım|gerek(?:iyor)?)?/i.test(lower)) {
+      if (timeHints.evening) return 'Akşam koşusu';
+      if (timeHints.morning) return 'Sabah koşusu';
+      return 'Koşu';
+    }
+
+    // 3. Turkish obligation / necessity suffixes -> clean imperative verb stem
+    s = s.replace(/\b(bugün|şimdi|mutlaka|acilen|lütfen|biraz)\s+/gi, '');
+    s = s.replace(/\b(bu akşam|akşam|sabah|öğleden sonra|öğlen|öğle)\s+/gi, '');
+    s = s.replace(/([a-zA-ZçğıöşüÇĞİÖŞÜ]{2,}?)(?:meliyim|malıyım|melisin|malısın|meli|malı)\b/gi, '$1');
+    s = s.replace(/([a-zA-ZçğıöşüÇĞİÖŞÜ]{2,}?)(?:mem|mam)\s+(?:lazım|gerek(?:iyor)?)\b/gi, '$1');
+    s = s.replace(/([a-zA-ZçğıöşüÇĞİÖŞÜ]{2,}?)(?:mek|mak)\s+(?:istiyorum|planlıyorum|düşünüyorum|lazım|gerek(?:iyor)?)\b/gi, '$1');
+    // Remove leftover trailing "var" / "istiyorum" / standalone "te/da/de/ta"
+    s = s.replace(/\s+(?:var|olacak|istiyorum|lazım|gerekiyor)$/gi, '');
+    s = s.replace(/^(?:te|ta|da|de|at|saat)\s+/gi, '');
+    // Common noun polish: "toplantım" -> "Toplantı", "sunumum" -> "Sunum"
+    if (/^toplantım$/i.test(s)) return 'Toplantı';
+    return capitalizeTr(s.replace(/\s+/g, ' ').replace(/^[·,\-–:]+|[·,\-–:]+$/g, '').trim(), true);
+  }
+
+  // English transformations
+  s = s.replace(/^(?:i\s+)?(?:really\s+|also\s+)?(?:must|need\s+to|have\s+to|want\s+to|should|gonna|got\s+to|remember\s+to)\s+/i, '');
+  const wantNoun = s.match(/^want\s+(?:a|an)\s+(.+?)(?:\s+(?:tonight|this evening|this morning|this afternoon))?$/i);
+  if (wantNoun) {
+    const noun = wantNoun[1].trim().toLowerCase();
+    if (timeHints.evening && /(walk|run|jog|stretch)/.test(noun)) {
+      return `Evening ${noun}`;
+    }
+    if (timeHints.morning && /(walk|run|jog|stretch)/.test(noun)) {
+      return `Morning ${noun}`;
+    }
+    return capitalizeTr(wantNoun[1].trim(), false);
+  }
+  s = s
+    .replace(/\b(?:at|on|around|by|tonight|this evening|this morning|this afternoon)\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^[·,\-–:]+|[·,\-–:]+$/g, '')
+    .trim();
+  return capitalizeTr(s, false);
+}
+
 /**
  * 10-Second Voice / Text Brain Dump Parser (100% offline, EN & TR).
- * Turns a messy stream of thoughts into an energy-matched, realistic, micro-stepped day plan.
  */
 export function parseBrainDump(rawText, lang = getLang()) {
   const isTr = lang === 'tr';
@@ -322,16 +397,19 @@ export function parseBrainDump(rawText, lang = getLang()) {
   const flex = [];
 
   for (let clause of rawClauses) {
-    // Strip leading filler words
-    clause = clause
-      .replace(/^(must|need to|have to|want to|gonna|should|remember to|i need to|i want to|i have to|bugün|şimdi|mutlaka|lazım|istiyorum|yapmalıyım)\s+/i, '')
-      .replace(/^[·,\-–:]+|[·,\-–:]+$/g, '')
-      .trim();
+    clause = clause.replace(/^[·,\-–:]+|[·,\-–:]+$/g, '').trim();
     if (!clause || energyOnlyPattern.test(clause)) continue;
 
-    // Detect relative time hints
+    const timeHints = {
+      evening: /(tonight|this evening|bu akşam|akşam)\b/i.test(clause),
+      afternoon: /(afternoon|öğleden sonra)\b/i.test(clause),
+      noon: /(lunch|noon|öğle|öğlen)\b/i.test(clause),
+      morning: /(morning|sabah)\b/i.test(clause)
+    };
+
+    // Detect explicit time (consuming Turkish case suffixes like 15:00'te, 14:30'da!)
     let explicitTime = null;
-    const tm = clause.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
+    const tm = clause.match(/(?:\bsaat\s*)?\b([01]?\d|2[0-3])[:.]([0-5]\d)(?:['’]?[a-zA-ZçğıöşüÇĞİÖŞÜ]{1,4})?\b/i);
     if (tm) {
       explicitTime = Number(tm[1]) * 60 + Number(tm[2]);
       clause = clause.replace(tm[0], ' ');
@@ -347,14 +425,15 @@ export function parseBrainDump(rawText, lang = getLang()) {
         if (bm) {
           const target = Number(bm[1]) * 60 + Number(bm[2] || 0);
           explicitTime = Math.max(wake, target - 45);
+          clause = clause.replace(bm[0], ' ');
         }
-      } else if (/(tonight|this evening|bu akşam|akşam)\b/i.test(clause)) {
+      } else if (timeHints.evening) {
         explicitTime = 19 * 60 + 30;
-      } else if (/(afternoon|öğleden sonra)\b/i.test(clause)) {
+      } else if (timeHints.afternoon) {
         explicitTime = 14 * 60;
-      } else if (/(lunch|noon|öğle|öğlen)\b/i.test(clause)) {
+      } else if (timeHints.noon) {
         explicitTime = 12 * 60 + 30;
-      } else if (/(morning|sabah)\b/i.test(clause)) {
+      } else if (timeHints.morning) {
         explicitTime = Math.max(wake, 9 * 60);
       }
     }
@@ -375,16 +454,10 @@ export function parseBrainDump(rawText, lang = getLang()) {
     dur = Math.max(15, Math.min(90, dur));
 
     const parsed = parseNaturalInput(clause);
-    const cleanedTitle = (parsed?.title || clause)
-      .replace(/\b(at|saat|var|istiyorum|bitirmeliyim|want a|must finish|tonight|bu akşam|akşam|sabah|öğle)\b/gi, '')
-      .replace(/\s+/g, ' ')
-      .replace(/^[·,\-–:]+|[·,\-–:]+$/g, '')
-      .trim();
+    const prettyTitle = cleanBrainDumpActionTitle(parsed?.title || clause, timeHints, isTr);
+    if (prettyTitle.length < 2) continue;
 
-    if (cleanedTitle.length < 2) continue;
-    const prettyTitle = cleanedTitle.charAt(0).toUpperCase() + cleanedTitle.slice(1);
-    const isAnchor = /(meeting|appointment|class|call|toplantı|randevu|ders|görüşme)/i.test(clause);
-
+    const isAnchor = /(meeting|appointment|class|call|toplantı|randevu|ders|görüşme)/i.test(prettyTitle);
     const item = {
       id: uid('blk'),
       title: prettyTitle.slice(0, 140),
@@ -428,7 +501,6 @@ export function parseBrainDump(rawText, lang = getLang()) {
   }
 
   let cursor = Math.max(wake, Math.min(effectiveWind - 45, Math.ceil(nowMins() / 15) * 15 + 10));
-
   for (const item of flex) {
     const slot = findSlot(item.durationMins, cursor);
     item.startMins = slot;
@@ -437,7 +509,6 @@ export function parseBrainDump(rawText, lang = getLang()) {
     cursor = slot + item.durationMins + (energy === 'low' ? 15 : 10);
   }
 
-  // If low energy & 2+ blocks, add a calm reset break automatically when room permits
   if (energy === 'low' && placed.length >= 2) {
     const firstEnd = placed[0].startMins + placed[0].durationMins;
     if (firstEnd + 25 <= effectiveWind) {
@@ -465,14 +536,53 @@ export function parseBrainDump(rawText, lang = getLang()) {
 }
 
 /**
- * Time-aware realistic day designer.
- * Skips occupied time slots of existing incomplete blocks and avoids duplicates.
+ * Strictly clock-aware realistic day designer.
+ * During late-night hours (before wake or past wind-down), returns a gentle 2-block wind-down
+ * anchored to the ACTUAL current clock instead of inventing fake daytime hours!
  */
-export function designRealisticDay(lang = getLang()) {
+export function designRealisticDay(lang = getLang(), refMins = nowMins()) {
   const s = runtime.state;
   const isTr = lang === 'tr';
-  const start = Math.max(s.profile.wakeMins, Math.ceil(nowMins() / 15) * 15 + 5);
-  const end = Math.max(start + 90, s.profile.windDownMins > s.profile.wakeMins ? s.profile.windDownMins : 22 * 60 + 30);
+  const wake = s.profile.wakeMins;
+  const effectiveWind = s.profile.windDownMins > wake ? s.profile.windDownMins : 22 * 60 + 30;
+  const cur = ((Math.round(refMins) % 1440) + 1440) % 1440;
+
+  // Late-night protection: NEVER fabricate daytime 07:30-16:20 blocks at 02:11 AM!
+  if (cur < wake || cur >= effectiveWind - 15) {
+    const start1 = (Math.ceil(cur / 5) * 5 + 5) % 1440;
+    const start2 = (start1 + 20) % 1440;
+    return [
+      {
+        id: uid('blk'),
+        title: isTr ? 'Zihni kapat ve yarının tek adımını not et' : 'Close open loops & note tomorrow’s #1 step',
+        startMins: start1,
+        durationMins: 15,
+        pillar: 'life',
+        pillarId: '',
+        completed: false,
+        completedAt: '',
+        isAnchor: false,
+        deferredDate: '',
+        microSteps: sliceIntoMicroSteps(isTr ? 'Yarının ilk adımını yaz' : 'Note tomorrow first step', lang).map(text => ({ id: uid('ms'), text, done: false }))
+      },
+      {
+        id: uid('blk'),
+        title: isTr ? 'Ekranı bırak ve dinlenmeye geç' : 'Screens down & protect rest',
+        startMins: start2,
+        durationMins: 15,
+        pillar: 'vitality',
+        pillarId: '',
+        completed: false,
+        completedAt: '',
+        isAnchor: false,
+        deferredDate: '',
+        microSteps: []
+      }
+    ];
+  }
+
+  const start = Math.max(wake, Math.ceil(cur / 15) * 15 + 5);
+  const end = effectiveWind;
   const remaining = end - start;
 
   const templates = [];
@@ -574,6 +684,165 @@ export function recalibrateRemainingDay(refMins = nowMins()) {
   return { reflowed, deferred };
 }
 
+function extractStepTopic(q, isTr) {
+  let cleaned = ` ${String(q || '').replace(/[?!.,:]+/g, ' ')} `;
+  cleaned = cleaned
+    .replace(/\s+(?:3\s*kısa\s*adım|kısa\s*adım|adım\s*öner|adım\s*ver|3\s*short\s*steps|short\s*steps|three\s*steps|micro[\s-]*steps?|break\s*down|how\s*to\s*start|first\s*step|ilk\s*adım|nasıl\s*başla(?:rım|yabilirim)?)\s+/gi, ' ')
+    .replace(/\s+(?:bana|lütfen|please|give\s+me|can\s+you|could\s+you|help\s+me|for|my|için|öner|ver|parçala|küçült|böl)\s+/gi, ' ')
+    .replace(/\s+(?:için|öner|ver|bana|lütfen)\s+/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (cleaned.length >= 3) return cleaned;
+  const open = getTodayBlocks().find(b => !b.completed);
+  return open ? open.title : (isTr ? 'şu anki önceliğin' : 'your next priority');
+}
+
+/**
+ * Strictly intent-aware local intelligence engine.
+ * ALWAYS checks micro-step / "3 short steps" intent BEFORE day planning!
+ */
+export function runLocalGuideEngine(q, lang = getLang(), refMins = nowMins()) {
+  const isTr = lang === 'tr';
+  const lower = String(q || '').toLocaleLowerCase(isTr ? 'tr-TR' : 'en-US');
+
+  // Intent 1: Micro-step breakdown / "3 kısa adım öner" / "3 short steps"
+  if (/(3\s*kısa\s*adım|kısa\s*adım|adım\s*öner|3\s*short\s*steps|short\s*steps|three\s*steps|micro[\s-]*steps?|break\s*down|shrink|split|parçala|küçült|böl|nasıl\s*başla|how\s*to\s*start|first\s*step|ilk\s*adım|stuck|procrast|zor|ertele|takıl)/i.test(lower)) {
+    const target = extractStepTopic(q, isTr);
+    const steps = sliceIntoMicroSteps(target, lang);
+    return {
+      text: isTr
+        ? `“${target}” için başlangıç sürtünmesini indirelim. İşte hemen uygulayabileceğin 3 kısa adım:\n1. ${steps[0]}\n2. ${steps[1]}\n3. ${steps[2]}`
+        : `Let’s lower the starting friction on “${target}”. Here are 3 short steps:\n1. ${steps[0]}\n2. ${steps[1]}\n3. ${steps[2]}`,
+      suggestedBlocks: null,
+      cloudFallback: false
+    };
+  }
+
+  // Intent 2: Explicit day/schedule planning
+  if (/(plan|schedule|day|planla|günümü|program|tasarla)/i.test(lower)) {
+    const wake = runtime.state.profile.wakeMins;
+    const wind = runtime.state.profile.windDownMins > wake ? runtime.state.profile.windDownMins : 22 * 60 + 30;
+    const isLateNight = refMins < wake || refMins >= wind - 15;
+    const blocks = designRealisticDay(lang, refMins);
+    if (!blocks.length) {
+      return {
+        text: isTr
+          ? 'Bugünkü programın zaten dolu ve dengeli görünüyor. Dilersen “Yeniden Dengele” ile kalan blokları sıralayabilirsin.'
+          : 'Your remaining day already looks full and structured. Use Recalibrate anytime to reflow open blocks.',
+        suggestedBlocks: null,
+        cloudFallback: false
+      };
+    }
+    if (isLateNight) {
+      return {
+        text: isTr
+          ? `Şu an saat ${formatClock(refMins)} — gündüz programı yerine uykunu koruyacak 2 adımlık sakin bir kapanış öneriyorum:`
+          : `It’s ${formatClock(refMins)} — instead of a daytime schedule, here is a calm 2-step close to protect your rest:`,
+        suggestedBlocks: blocks,
+        cloudFallback: false
+      };
+    }
+    return {
+      text: isTr
+        ? `Şu anki saatinden (${formatClock(refMins)}) günü kapatma saatine kadar nefes payı bırakarak ${blocks.length} blokluk sakin bir plan çıkardım:`
+        : `From right now (${formatClock(refMins)}) to wind-down, here’s a calm ${blocks.length}-block plan with breathing room:`,
+      suggestedBlocks: blocks,
+      cloudFallback: false
+    };
+  }
+
+  // Intent 3: Reset / low energy
+  if (/(reset|momentum|behind|tired|low|sıfırla|ivme|ritim|geride|yorgun|düşük)/i.test(lower)) {
+    const blocks = designRealisticDay(lang, refMins).slice(0, 2);
+    return {
+      text: isTr
+        ? 'Bugün ağır geçtiyse sorun değil — tek bir boşluk emeğini silmez. Şu anki saatine uyan küçük bir kazanımla ritmini tazeleyelim:'
+        : 'A heavy stretch never erases your momentum. Pick one gentle win that fits right now and let tomorrow hold the rest:',
+      suggestedBlocks: blocks.length ? blocks : null,
+      cloudFallback: false
+    };
+  }
+
+  const next = getTodayBlocks().find(b => !b.completed);
+  return {
+    text: next
+      ? (isTr
+          ? `Şu an en etkili adım: “${next.title}” (${formatClock(next.startMins)}, ${next.durationMins} dk). Sadece 2 dakikalık bir girişle başlayabilirsin.`
+          : `Highest-leverage next move: “${next.title}” (${formatClock(next.startMins)}, ${next.durationMins}m). Start with just 2 minutes to unlock momentum.`)
+      : (isTr
+          ? 'Bugün alanın tertemiz. İstersen “3 kısa adım öner” ya da “Kalan günümü planla” yazabilirsin.'
+          : 'Your day is wide open. Ask for “3 short steps” or “Plan the rest of my day”.'),
+    suggestedBlocks: null,
+    cloudFallback: false
+  };
+}
+
+/**
+ * Live Cloud AI connection tester (never logs or echoes the API key).
+ */
+export async function testCloudConnection(cfg, lang = getLang()) {
+  const key = String(cfg?.apiKey || '').trim();
+  if (!key) {
+    return { ok: false, status: 0, message: t('aiErrMissingKey') };
+  }
+  const redact = (msg) => String(msg || '').replaceAll(key, '[REDACTED]').slice(0, 140);
+
+  try {
+    let res;
+    const model = String(cfg.model || 'gemini-4-hydrogen').trim() || 'gemini-4-hydrogen';
+    if (cfg.provider === 'gemini') {
+      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: 'Ping. Reply with OK.' }] }],
+          generationConfig: { maxOutputTokens: 8 }
+        })
+      });
+    } else if (cfg.provider === 'openai' && cfg.endpoint) {
+      res = await fetch(cfg.endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+        body: JSON.stringify({
+          model: model || 'gpt-4o-mini',
+          messages: [{ role: 'user', content: 'Ping. Reply with OK.' }],
+          max_tokens: 8
+        })
+      });
+    } else {
+      return { ok: false, status: 0, message: t('aiErrMissingKey') };
+    }
+
+    if (res.ok) {
+      return { ok: true, status: res.status, model, message: t('aiStatusConnected', { model, code: res.status }) };
+    }
+
+    let errMsg = '';
+    try {
+      const errJson = await res.json();
+      errMsg = redact(errJson?.error?.message || errJson?.message || '');
+    } catch {}
+
+    const isPaidTierError =
+      res.status === 402 ||
+      res.status === 403 ||
+      /billing|paid|quota|tier|permission/i.test(errMsg) ||
+      (/^(gemini-4-neon|gemini-4-carbon)$/i.test(model) && (res.status === 429 || res.status === 400));
+
+    if (isPaidTierError) {
+      return { ok: false, status: res.status, model, message: t('aiStatusPaidError', { code: res.status, model }) };
+    }
+    return {
+      ok: false,
+      status: res.status,
+      model,
+      message: t('aiStatusError', { code: res.status, msg: errMsg || res.statusText || 'Error' })
+    };
+  } catch {
+    return { ok: false, status: 0, message: t('aiStatusNetworkError') };
+  }
+}
+
 /**
  * Offline-first conversational Guide with optional provider-agnostic Cloud AI adapter.
  */
@@ -582,18 +851,20 @@ export async function askMorviaGuide(prompt) {
   const isTr = lang === 'tr';
   const cfg = runtime.state.aiConfig;
   const q = String(prompt || '').trim();
+  const curMins = nowMins();
 
-  if (cfg.provider !== 'local' && cfg.apiKey) {
+  if (cfg.provider !== 'local' && cfg.apiKey?.trim()) {
     try {
       const system = isTr
-        ? `Sen Morvia Rehbersin. Sıcak, net, yargısız ve eylem odaklı Türkçe yanıt ver. Şu anki saat: ${formatClock(nowMins())}.`
-        : `You are Morvia Guide. Respond calmly, clearly, and actionably in English. Current time: ${formatClock(nowMins())}.`;
+        ? `Sen Morvia Rehbersin. Sıcak, net, yargısız ve eylem odaklı Türkçe yanıt ver. Şu anki saat: ${formatClock(curMins)}.`
+        : `You are Morvia Guide. Respond calmly, clearly, and actionably in English. Current time: ${formatClock(curMins)}.`;
 
+      let res;
+      const model = cfg.model || 'gemini-4-hydrogen';
       if (cfg.provider === 'gemini') {
-        const model = cfg.model || 'gemini-2.5-flash';
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.apiKey },
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.apiKey.trim() },
           body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `${system}\n\n${q}` }] }] })
         });
         if (res.ok) {
@@ -602,11 +873,11 @@ export async function askMorviaGuide(prompt) {
           if (txt) return { text: txt.trim(), suggestedBlocks: null, cloudFallback: false };
         }
       } else if (cfg.provider === 'openai' && cfg.endpoint) {
-        const res = await fetch(cfg.endpoint, {
+        res = await fetch(cfg.endpoint, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey.trim()}` },
           body: JSON.stringify({
-            model: cfg.model || 'gpt-4o-mini',
+            model: model || 'gpt-4o-mini',
             messages: [{ role: 'system', content: system }, { role: 'user', content: q }]
           })
         });
@@ -616,74 +887,20 @@ export async function askMorviaGuide(prompt) {
           if (txt) return { text: txt.trim(), suggestedBlocks: null, cloudFallback: false };
         }
       }
-      return {
-        text: isTr ? 'Bulut bağlantısı şu an yanıt vermedi — yerel Morvia motorunu kullandım.' : 'Cloud AI did not respond — using Morvia’s offline engine.',
-        suggestedBlocks: designRealisticDay(lang),
-        cloudFallback: true
-      };
+      const local = runLocalGuideEngine(q, lang, curMins);
+      const code = res ? `HTTP ${res.status}` : '';
+      const prefix = isTr
+        ? `Bulut bağlantısı şu an yanıt vermedi${code ? ` (${code})` : ''} — yerel motor devreye girdi:\n\n`
+        : `Cloud AI couldn’t respond right now${code ? ` (${code})` : ''} — using local engine:\n\n`;
+      return { text: `${prefix}${local.text}`, suggestedBlocks: local.suggestedBlocks, cloudFallback: true };
     } catch {
-      return {
-        text: isTr ? 'Çevrimdışı moda geçildi; kalan günün için gerçekçi bir plan hazırladım.' : 'Switched to offline engine; here is a realistic plan for your remaining day.',
-        suggestedBlocks: designRealisticDay(lang),
-        cloudFallback: true
-      };
+      const local = runLocalGuideEngine(q, lang, curMins);
+      const prefix = isTr
+        ? 'Çevrimdışı moda geçildi — yerel motorla yanıtladım:\n\n'
+        : 'Switched to offline engine:\n\n';
+      return { text: `${prefix}${local.text}`, suggestedBlocks: local.suggestedBlocks, cloudFallback: true };
     }
   }
 
-  const lower = q.toLowerCase();
-  if (/(plan|schedule|day|planla|gün|program|tasarla)/.test(lower)) {
-    const blocks = designRealisticDay(lang);
-    if (!blocks.length) {
-      return {
-        text: isTr
-          ? 'Bugünkü programın zaten dolu ve dengeli görünüyor. Dilersen “Yeniden Dengele” ile kalan blokları akışa göre sıralayabilirsin.'
-          : 'Your remaining day already looks full and structured. Use Recalibrate anytime to reflow open blocks.',
-        suggestedBlocks: null,
-        cloudFallback: false
-      };
-    }
-    return {
-      text: isTr
-        ? `Şu anki saatinden (${formatClock(nowMins())}) günü kapatma saatine kadar nefes payı bırakarak ${blocks.length} blokluk sakin bir plan çıkardım:`
-        : `From right now (${formatClock(nowMins())}) to wind-down, here’s a calm ${blocks.length}-block plan with breathing room:`,
-      suggestedBlocks: blocks,
-      cloudFallback: false
-    };
-  }
-
-  if (/(shrink|break|big|hard|stuck|procrast|küçült|böl|zor|ertele|takıl)/.test(lower)) {
-    const open = getTodayBlocks().find(b => !b.completed);
-    const target = open ? open.title : q;
-    const steps = sliceIntoMicroSteps(target, lang);
-    return {
-      text: isTr
-        ? `“${target}” için başlama direncini indirelim. Şimdilik sadece ilk adıma odaklan:\n1. ${steps[0]}\n2. ${steps[1]}\n3. ${steps[2]}`
-        : `Let’s lower the starting friction on “${target}”. Just take step one for 2 minutes:\n1. ${steps[0]}\n2. ${steps[1]}\n3. ${steps[2]}`,
-      suggestedBlocks: null,
-      cloudFallback: false
-    };
-  }
-
-  if (/(reset|momentum|behind|tired|low|sıfırla|ivme|ritim|geride|yorgun|düşük)/.test(lower)) {
-    return {
-      text: isTr
-        ? 'Bugün ağır geçtiyse hiç sorun değil — tek bir gün emeğini silmez. Kalan saatlere sığan tek bir kolay kazanım seçelim, fazlasını yarına bırakalım.'
-        : 'A heavy stretch never erases your momentum. Pick one gentle win that fits right now and let tomorrow hold the rest.',
-      suggestedBlocks: designRealisticDay(lang).slice(0, 3),
-      cloudFallback: false
-    };
-  }
-
-  const next = getTodayBlocks().find(b => !b.completed);
-  return {
-    text: next
-      ? (isTr
-          ? `Şu an en yüksek etkili adım: “${next.title}” (${formatClock(next.startMins)}, ${next.durationMins} dk). Sadece 2 dakikalık bir girişle ritmini açabilirsin.`
-          : `Highest-leverage next move: “${next.title}” (${formatClock(next.startMins)}, ${next.durationMins}m). Start with just 2 minutes to unlock momentum.`)
-      : (isTr
-          ? 'Bugün alanın tertemiz. İstersen “Kalan günümü planla” yazarak sakin bir akış kurabilirim.'
-          : 'Your day is wide open. Ask me to “Plan the rest of my day” to build a calm rhythm.'),
-    suggestedBlocks: null,
-    cloudFallback: false
-  };
+  return runLocalGuideEngine(q, lang, curMins);
 }

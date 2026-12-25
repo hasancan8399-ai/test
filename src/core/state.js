@@ -94,9 +94,11 @@ export function createEmptyState(lang = 'en') {
     social: createStarterSocialState(''),
     aiConfig: {
       provider: 'local',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-4-hydrogen',
       endpoint: '',
-      apiKey: ''
+      apiKey: '',
+      status: 'untested',
+      statusDetail: ''
     },
     metrics: {
       totalFocusMins: 0,
@@ -120,13 +122,18 @@ export function hydrateState(raw) {
   }
   preferences.soundEnabled = preferences.soundMode !== 'silent';
 
+  const aiConfig = { ...def.aiConfig, ...(raw.aiConfig || {}) };
+  if (!aiConfig.model || aiConfig.model === 'gemini-2.5-flash') {
+    aiConfig.model = 'gemini-4-hydrogen';
+  }
+
   const s = {
     ...def,
     ...raw,
     version: 2,
     profile,
     preferences,
-    aiConfig: { ...def.aiConfig, ...(raw.aiConfig || {}) },
+    aiConfig,
     metrics: { ...def.metrics, ...(raw.metrics || {}) },
     comebackGrace: { ...def.comebackGrace, ...(raw.comebackGrace || {}) },
     archivedCount: Math.max(0, Number(raw.archivedCount) || 0),

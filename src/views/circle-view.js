@@ -12,11 +12,11 @@ export function renderCircleView(el, cb) {
   const peers = socialAdapter.getLiveCoFocusPeers(s, lang);
   const board = socialAdapter.getLeaderboard(s, lang);
   const squad = socialAdapter.getSquadChallenge(s);
-  const duel = soc.activeDuel;
-  const duelUserPts = Math.min(duel.targetPts, userPts);
-  const duelOppPts = Math.min(duel.targetPts, duel.opponentPts || 90);
-  const duelUserPct = Math.round((duelUserPts / duel.targetPts) * 100);
-  const duelOppPct = Math.round((duelOppPts / duel.targetPts) * 100);
+  const duel = socialAdapter.getDuelSnapshot(s);
+  const duelUserPts = duel.userPts;
+  const duelOppPts = duel.opponentPts;
+  const duelUserPct = duel.userPct;
+  const duelOppPct = duel.oppPct;
 
   const ringCirc = 2 * Math.PI * 19;
 
@@ -102,7 +102,9 @@ export function renderCircleView(el, cb) {
               <div class="eyebrow" style="color:var(--warm-ink);">${esc(t('circleDuelTitle'))}</div>
               <h3 class="section-title" style="font-size:1.05rem; margin-top:2px;">${esc(t('circleDuelYou'))} vs ${esc(duel.opponentName)}</h3>
             </div>
-            <span class="pill warm">${esc(t('circleDuelTarget', { pts: duel.targetPts }))}</span>
+            <span class="pill ${duel.goalReached ? 'mint' : 'warm'}">
+              ${esc(duel.goalReached ? t('circleDuelGoalReached', { pts: duel.targetPts }) : t('circleDuelTarget', { pts: duel.targetPts }))}
+            </span>
           </div>
 
           <div class="duel-track-wrap">

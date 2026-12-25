@@ -9,8 +9,9 @@ const WAKE_SLOTS = [330, 360, 390, 420, 450, 480, 510, 540, 570, 600];
 const WIND_SLOTS = [1200, 1230, 1260, 1290, 1320, 1350, 1380, 1410];
 
 function renderTimeRow(group, currentMins, slots) {
+  const gridClass = group === 'wake' ? 'time-grid-5' : 'time-grid-4';
   return `
-    <div class="picker-grid" role="group">
+    <div class="${gridClass}" role="group">
       ${slots.map(mins => `
         <button type="button" class="picker-pill ${currentMins === mins ? 'active' : ''}" data-ob-time="${group}" data-mins="${mins}">
           ${formatClock(mins)}

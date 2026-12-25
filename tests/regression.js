@@ -18,7 +18,7 @@ import {
 } from '../src/core/state.js';
 import { storageAdapter, STORAGE_KEY_V2, LEGACY_KEY_V1 } from '../src/core/adapters/storage-adapter.js';
 import { socialAdapter } from '../src/core/adapters/social-adapter.js';
-import { sliceIntoMicroSteps, parseBrainDump } from '../src/core/intelligence.js';
+import { GEMINI_MODELS, sliceIntoMicroSteps, parseBrainDump, designRealisticDay, runLocalGuideEngine } from '../src/core/intelligence.js';
 import { audio } from '../src/core/audio.js';
 import { setLang, formatClock, formatDuration, t } from '../src/i18n/index.js';
 import { generateFutureCardPNG } from '../src/components/horizon-canvas.js';
@@ -225,6 +225,76 @@ const f15 = getFutureTrajectory(15);
 const f45 = getFutureTrajectory(45);
 const f90 = getFutureTrajectory(90);
 assert('Future Fork hours increase monotonically (15d < 45d < 90d)', f15.morviaHours < f45.morviaHours && f45.morviaHours < f90.morviaHours, JSON.stringify([f15.morviaHours, f45.morviaHours, f90.morviaHours]));
+
+// 16. P0-2: Gemini 4 defaults, auto-migration & curated model list
+const freshCfg = createEmptyState().aiConfig;
+assert('Default Gemini model is gemini-4-hydrogen', freshCfg.model === 'gemini-4-hydrogen', freshCfg.model);
+const upgradedCfg = hydrateState({ aiConfig: { provider: 'gemini', model: 'gemini-2.5-flash' } }).aiConfig;
+assert('hydrateState upgrades deprecated gemini-2.5-flash -> gemini-4-hydrogen', upgradedCfg.model === 'gemini-4-hydrogen', upgradedCfg.model);
+const modelIds = GEMINI_MODELS.map(m => m.id);
+const requiredModels = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-helium', 'gemini-4-neon', 'gemini-4-carbon'];
+assert('GEMINI_MODELS contains all 6 current curated models', requiredModels.every(id => modelIds.includes(id)), JSON.stringify(modelIds));
+
+// 17. P0-2: Local Guide intent routing ("3 kısa adım öner" at 02:15 AM) & late-night clock awareness
+resetTestState(450, 1350);
+runtime.clockOverrideMins = 2 * 60 + 15; // 02:15 AM
+const r3Steps = runLocalGuideEngine('Sunum için 3 kısa adım öner', 'tr', 135);
+assert('Guide "3 kısa adım öner" at 02:15 returns 3 numbered steps & NO schedule', /1\./.test(r3Steps.text) && /2\./.test(r3Steps.text) && /3\./.test(r3Steps.text) && r3Steps.suggestedBlocks === null && !/11:40/.test(r3Steps.text), r3Steps.text);
+const r3Generic = runLocalGuideEngine('3 kısa adım öner', 'tr', 135);
+assert('Guide bare "3 kısa adım öner" at 02:15 returns 3 steps, clean topic (not "öner") & NO 11:40 schedule', /1\./.test(r3Generic.text) && r3Generic.suggestedBlocks === null && !/11:40/.test(r3Generic.text) && !/“öner”/.test(r3Generic.text), r3Generic.text);
+const r3En = runLocalGuideEngine('Give me 3 short steps for my pitch deck', 'en', 135);
+assert('Guide EN "3 short steps" returns 3 concrete steps & NO schedule', /1\./.test(r3En.text) && /2\./.test(r3En.text) && /3\./.test(r3En.text) && r3En.suggestedBlocks === null, r3En.text);
+const latePlan = designRealisticDay('tr', 135);
+assert('designRealisticDay at 02:15 returns calm 2-block late-night close (no daytime 07:30-16:20)', latePlan.length === 2 && latePlan[0].startMins < 4 * 60, JSON.stringify(latePlan.map(b => [b.title, b.startMins])));
+runtime.clockOverrideMins = null;
+
+// 18. P0-3: Circle Single-Source-of-Truth Score Integrity
+resetTestState();
+for (let i = 0; i < 6; i++) {
+  const d = new Date(); d.setDate(d.getDate() - i);
+  runtime.state.history[todayISO(d)] = { completed: 5, planned: 5, focusMins: 60, cyclesBroken: 1 };
+}
+const unifiedScore = socialAdapter.computeUserMomentumScore(runtime.state);
+const duelSnap = socialAdapter.getDuelSnapshot(runtime.state);
+const board = socialAdapter.getLeaderboard(runtime.state, 'tr');
+const youRow = board.find(r => r.isYou);
+const oppRow = board.find(r => r.id === duelSnap.opponentId);
+assert('Circle Duel userPts === Circle Pass userPts (>180 unclamped)', unifiedScore > 180 && duelSnap.userPts === unifiedScore && duelSnap.goalReached === true, JSON.stringify({ unifiedScore, duelSnap }));
+assert('Circle Duel userPts === Weekly League userPts', youRow && youRow.pts === duelSnap.userPts, JSON.stringify({ youRow, duelSnap }));
+assert('Circle Duel opponentPts === Weekly League opponentPts', oppRow && oppRow.pts === duelSnap.opponentPts, JSON.stringify({ oppRow, duelSnap }));
+
+// 19. P1-3: 10 Diverse Turkish & English Brain Dump NLP Sentences
+resetTestState(450, 1350);
+const trDump1 = parseBrainDump("Bugün çok yorgunum, 15:00'te toplantım var, sunumu bitirmeliyim, akşam yürümek istiyorum", 'tr');
+const trTitles1 = trDump1.blocks.map(b => b.title);
+assert('TR Dump #1 extracts "Toplantı" at 15:00', trDump1.blocks.some(b => b.title === 'Toplantı' && b.startMins === 15 * 60), JSON.stringify(trTitles1));
+assert('TR Dump #1 extracts "Sunumu bitir" (NOT truncated "Sunumu")', trTitles1.includes('Sunumu bitir') && !trTitles1.includes('Sunumu'), JSON.stringify(trTitles1));
+assert('TR Dump #1 extracts "Akşam yürüyüşü"', trTitles1.includes('Akşam yürüyüşü'), JSON.stringify(trTitles1));
+
+const nlpCases = [
+  ['tr', 'raporu göndermeliyim', 'Raporu gönder'],
+  ['tr', 'slaytları hazırlamalıyım', 'Slaytları hazırla'],
+  ['tr', 'faturayı ödemem lazım', 'Faturayı öde'],
+  ['tr', 'kitap okumak istiyorum', 'Kitap oku'],
+  ['tr', "14:30'da dişçi randevum var", 'Dişçi randevusu'],
+  ['tr', 'masayı toplamak istiyorum', 'Masayı topla'],
+  ['tr', 'e-postaları yanıtlamam gerekiyor', 'E-postaları yanıtla'],
+  ['en', 'must finish the pitch deck', 'Finish the pitch deck'],
+  ['en', 'want a walk tonight', 'Evening walk'],
+  ['en', 'need to call the dentist', 'Call the dentist']
+];
+let allNlpOk = true;
+const nlpFails = [];
+for (const [lng, phrase, expected] of nlpCases) {
+  resetTestState(450, 1350);
+  const res = parseBrainDump(phrase, lng);
+  const titles = res.blocks.map(b => b.title);
+  if (!titles.includes(expected)) {
+    allNlpOk = false;
+    nlpFails.push({ phrase, expected, got: titles });
+  }
+}
+assert('All 10 diverse TR & EN Brain Dump NLP cases produce clean imperative titles', allNlpOk, JSON.stringify(nlpFails));
 
 // Clean localStorage after tests
 storageAdapter.clear();
